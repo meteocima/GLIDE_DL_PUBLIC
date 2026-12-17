@@ -26,7 +26,7 @@ years 2013-2020; validation 2021; test 2022-2023. Held out of every fitting step
 Pescara, Torino. Training commit `7a2020f`; members at epoch 49 (the best validation NLL);
 weights' and checkpoints' digests in `MANIFEST.json` of the weights.
 
-## Evaluation (paper, pre-registered protocol; sources in the [weights and data record](https://doi.org/10.5281/zenodo.25324505))
+## Evaluation (paper, pre-registered protocol; sources in the [weights and data record](https://doi.org/10.5281/zenodo.25324504))
 
 | | daytime MAE vs GLIDE-SOL |
 |---|---|

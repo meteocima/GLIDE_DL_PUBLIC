@@ -692,3 +692,39 @@ def test_a_collapse_against_an_ensemble_without_spread_cannot_be_read():
             spread_collapse(arm, ensemble)
     with pytest.raises(ValueError, match="spread"):
         spread_collapse({"NAPOLI": np.array([[np.nan, 100.0]])}, {"NAPOLI": np.array([[5.0, 1.0]])})
+
+
+def test_discard_curves_give_the_four_orderings_and_the_gap_of_criterion_2():
+    """Fig. 6 (seam agreed 2026-12-17): the curves behind criterion 2's area, worked by
+    hand. Errors 3, 2, 1, 0; the spread finds them, the residual scale ranks them backwards."""
+    from src.era5land.protocol import discard_curves
+
+    error = np.array([3.0, 2.0, 1.0, 0.0])
+    spread = np.array([3.0, 2.0, 1.0, 0.0])
+    scale = np.array([0.0, 1.0, 2.0, 3.0])
+    days = [
+        (error[:2], spread[:2], scale[:2], np.ones(2)),
+        (error[2:], spread[2:], scale[2:], np.ones(2)),
+    ]
+    curves = discard_curves(days, fractions=np.array([0.0, 0.25, 0.5]))
+    np.testing.assert_allclose(curves["spread"], [1.5, 1.0, 0.5])
+    np.testing.assert_allclose(curves["scale"], [1.5, 2.0, 2.5])
+    np.testing.assert_allclose(curves["error"], [1.5, 1.0, 0.5])
+    np.testing.assert_allclose(curves["random"], [1.5, 1.5, 1.5])
+    # scale minus spread: 0, 1, 2 over 0-50 %, trapezoid mean 1.0 °C
+    assert curves["gap"] == 1.0
+
+
+def test_discard_curves_cut_fractions_by_coverage_weight():
+    """Weights 3, 1, 1, 1 (total 6): discarding half the weight removes the heavy pixel-hour
+    alone when it ranks first, and the three light ones when it ranks last; the random
+    curve is the weighted mean, (9 + 2 + 1 + 0) / 6 = 2."""
+    from src.era5land.protocol import discard_curves
+
+    error = np.array([3.0, 2.0, 1.0, 0.0])
+    days = [(error, error.copy(), error[::-1].copy(), np.array([3.0, 1.0, 1.0, 1.0]))]
+    curves = discard_curves(days, fractions=np.array([0.0, 0.5]))
+    np.testing.assert_allclose(curves["spread"], [2.0, 1.0])
+    np.testing.assert_allclose(curves["scale"], [2.0, 3.0])
+    np.testing.assert_allclose(curves["random"], [2.0, 2.0])
+    assert curves["gap"] == 1.0

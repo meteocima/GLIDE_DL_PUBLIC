@@ -3,7 +3,7 @@
   "upload_type": "software",
   "description": "<p>GLIDE-DL is a deep-learning emulator of GLIDE-SOL's street-scale (3 m) Universal Thermal Climate Index (UTCI) for Italian cities. From a city's urban rasters and hourly meteorology it returns, for every pixel and hour, the median UTCI of a four-member ensemble, the probability of exceeding each UTCI heat-stress threshold, a residual scale and the ensemble spread. This record archives the code, the user manual and the model card; the weights and the data of the paper are in a separate record. The uncertainty is emulation uncertainty (how far the emulator may be from GLIDE-SOL under the same inputs), not the physical uncertainty of the meteorology.</p>",
   "license": "gpl-3.0-or-later",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "creators": [
     {
       "name": "Monaco, Luca",
@@ -20,7 +20,7 @@
   ],
   "related_identifiers": [
     {
-      "identifier": "10.5281/zenodo.25324505",
+      "identifier": "10.5281/zenodo.25324504",
       "relation": "isSupplementedBy",
       "scheme": "doi"
     },

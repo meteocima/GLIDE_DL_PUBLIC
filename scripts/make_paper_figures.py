@@ -1,17 +1,23 @@
 """Figures of the GLIDE-DL manuscript that come from the protocol's result files.
 
-    uv run python scripts/make_paper_figures.py [--figures 1 2 3 4 8] [--style nature|copernicus]
+    uv run python scripts/make_paper_figures.py [--figures 1 2 3 4 5 6 7 8] [--style nature|copernicus]
 
 Each figure is written as PDF and SVG (vector) and PNG at 600 dpi into
 docs/cee_manuscript/figures/. Sources (docs/cee_manuscript/manuscript_plan.md §5):
 - 1, study design: `figures/data/city_centres.json`, written by
-  `scripts/compute_city_centres.py` from the store; coastlines Natural Earth 1:10m (cartopy);
+  `scripts/compute_city_centres.py` from the store; coastlines Natural Earth 1:50m (cartopy);
 - 2, what the emulator returns: `figures/data/fig2_roma_2022072611.npz`, written on a GPU by
   `scripts/compute_example_maps.py`;
 - 3, deterministic fidelity: `ens_verdict.json` (MAE) and the `compare_arms.py` reports of
   the delivered ensemble against a single member and the ridge
   (docs/research/ens_fc_v5_evaluation/);
 - 4, exceedance probabilities: `ens_verdict.json` (BSS, event days, reliability bins);
+- 5, confirmatory criterion 1 (forcing and new-city axes) and 7, errors under WRF-Italy by
+  lead band (secondary): the confirmatory run's `verdict.json`
+  (docs/research/issue55_confirmatory/);
+- 6, confirmatory criterion 2 on the new cities: `figures/data/fig6_discard_curves.json`,
+  written by `scripts/compute_discard_curves.py` from the run's `days.pkl` (CPU), and the
+  verdict;
 - 8, the place axis per arm (exploratory): `ens_verdict.json` and the second round's
   `*_verdict.json` (docs/research/issue56_round2/eval/results/).
 Daytime, the primary stratum, throughout. Tables: src/era5land/paper_figures.py.
@@ -31,13 +37,18 @@ import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib import font_manager  # noqa: E402
+from matplotlib import font_manager, patheffects  # noqa: E402
 
+from src.era5land.evaluation import LEAD_BANDS as EVALUATION_LEAD_BANDS  # noqa: E402
 from src.era5land.paper_figures import (  # noqa: E402
+    PRIMARY,
     Interval,
     arm_rows,
     bss_rows,
+    error_rows,
     fidelity_rows,
+    forcing_axis_rows,
+    new_city_rows,
     pooled_reliability,
 )
 from src.era5land.sampling import store_city  # noqa: E402
@@ -50,6 +61,7 @@ from src.utils.cee_protocol import (  # noqa: E402
 REPO = Path(__file__).resolve().parents[1]
 V5 = REPO / "docs/research/ens_fc_v5_evaluation"
 ROUND2 = REPO / "docs/research/issue56_round2/eval/results"
+CONFIRMATORY = REPO / "docs/research/issue55_confirmatory/verdict.json"
 
 # Cities in the store's spelling (the reports' keys), named as the protocol names them.
 NAMES = {store_city(c): c for c in (*CEE_TRAINING_CITIES, *CEE_HELD_OUT_CITIES)}
@@ -61,11 +73,12 @@ QUANTIZATION_MAE = 0.075  # °C, the reference's LERC bound (ADR 0017 "Quantitie
 # Reference palette (dataviz skill, light mode): two categorical slots, neutral inks.
 COLOUR = {"training": "#257de0", "held_out": "#f47230", "new": "#00b894"}  # slots 1-3
 INK, INK_2, GRID = "#191919", "#666666", "#d9d9d9"
-POPULATION = {"training": "training cities", "held_out": "held-out cities"}
+POPULATION = {"training": "training cities", "held_out": "held-out cities", "new": "new cities"}
 
-# Figure rules of both candidate journals, checked 2026-12-14
-# (docs/cee_manuscript/manuscript_plan.md §12): Nature Research figure guide (vector with
-# editable text, fonts 5-7 pt, Arial/Helvetica, panel letters 8 pt bold lowercase, width
+# Figure rules: CEE's formatting guidelines (manuscript_plan.md §16, 2026-12-17; they prevail:
+# lettering 8-12 pt, no titles inside the illustration, lines ≥ 0.3 pt) over the rules of
+# 2026-12-14 (manuscript_plan.md §12): Nature Research figure guide (vector with
+# editable text, Arial/Helvetica, panel letters bold lowercase, width
 # 89/183 mm, height ≤ 170 mm, no background gridlines, RGB, colour-blind safe) and
 # Copernicus (≥ 300 dpi, width ≥ 8 cm, one font family, legend inside the figure, panels
 # "(a)", PDF figure ≤ 2 MB). Nimbus Sans is the Helvetica-metric URW font of this host.
@@ -79,16 +92,19 @@ if all(Path(f).exists() for f in _HELVETICA):
         font_manager.fontManager.addfont(f)
     FONT = "Nimbus Sans"
 WIDTH = 183 / 25.4  # in, double column
+# CEE formatting guidelines (manuscript_plan.md §16): lettering Helvetica or Arial 8-12 pt,
+# minimal variation of type size; the panel letters one point larger.
+TEXT, LETTER = 8, 9
 PANEL = {"nature": "{}", "copernicus": "({})"}
 STYLE = {"panel": PANEL["nature"]}
 
 plt.rcParams.update(
     {
         "font.family": FONT,
-        "font.size": 7,
-        "xtick.labelsize": 6,
-        "ytick.labelsize": 6,
-        "legend.fontsize": 7,
+        "font.size": TEXT,
+        "xtick.labelsize": TEXT,
+        "ytick.labelsize": TEXT,
+        "legend.fontsize": TEXT,
         "svg.fonttype": "none",
         "svg.hashsalt": "glide-dl",
         "axes.edgecolor": INK_2,
@@ -97,7 +113,7 @@ plt.rcParams.update(
         "ytick.color": INK_2,
         "axes.spines.top": False,
         "axes.spines.right": False,
-        "axes.titlesize": 7,
+        "axes.titlesize": TEXT,
         "axes.titleweight": "normal",
         "legend.frameon": False,
         "pdf.fonttype": 42,
@@ -109,37 +125,34 @@ def _load(path: Path) -> dict:
     return json.loads(path.read_text())
 
 
-def _sci(x: float) -> str:
-    m, e = f"{x:.1e}".split("e")
-    return f"{m} × 10$^{{{int(e)}}}$"
-
-
-def _panel(ax, letter: str, title: str = ""):
-    """Panel letter (8 pt bold, lowercase; "(a)" for Copernicus) left of a 7 pt title."""
-    ax.set_title(title, loc="left", pad=4)
-    ax.text(
-        0,
-        1.0,
+def _panel(ax, letter: str, title: str = "", pad: float = 4):
+    """Panel letter (`LETTER` pt bold, lowercase; "(a)" for Copernicus) left of a `TEXT` pt
+    title, `pad` points above the axes."""
+    ax.set_title(title, loc="left", pad=pad)
+    ax.annotate(  # on the title's baseline: `pad` points above the axes, like the title
         STYLE["panel"].format(letter) + " ",
-        transform=ax.transAxes,
+        xy=(0, 1.0),
+        xycoords="axes fraction",
+        xytext=(0, pad - 4),
+        textcoords="offset points",
         ha="right",
         va="bottom",
-        fontsize=8,
+        fontsize=LETTER,
         fontweight="bold",
         color=INK,
     )
 
 
-def _city_axis(ax, cities):
-    """Cities top to bottom, training first, a gap before the held-out ones."""
+def _city_axis(ax, cities, gap_before=(HELD_OUT[0],)):
+    """Cities top to bottom, training first, a gap before each group (held-out, new)."""
     y = {}
     pos = 0.0
     for c in cities:
-        if c == HELD_OUT[0]:
+        if c in gap_before and pos:
             pos += 0.6
         y[c] = -pos
         pos += 1
-    ax.set_yticks(list(y.values()), [NAMES[c] for c in y])
+    ax.set_yticks(list(y.values()), [NAMES.get(c, c.title()) for c in y])
     ax.set_ylim(min(y.values()) - 0.7, 0.7)
     return y
 
@@ -154,12 +167,31 @@ def _dot(ax, x, y, colour, interval=None):
     )
 
 
-def _legend(fig):
+def _key(marker: str, label: str, filled: bool = True):
+    """A legend entry for a marker shape in the neutral ink, filled or hollow."""
+    return plt.Line2D(
+        [],
+        [],
+        marker=marker,
+        linestyle="",
+        color=INK_2,
+        markersize=3.5,
+        markerfacecolor=INK_2 if filled else "white",
+        label=label,
+    )
+
+
+def _legend(fig, populations=("training", "held_out"), extra=()):
+    """The populations' colours, then any marker keys, below the panels."""
     handles = [
         plt.Line2D([], [], marker="o", linestyle="", color=COLOUR[p], label=POPULATION[p])
-        for p in ("training", "held_out")
-    ]
-    fig.legend(handles=handles, loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.01))
+        for p in populations
+    ] + list(extra)
+    if not extra:
+        fig.legend(handles=handles, loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.01))
+        return
+    fig.legend(handles=handles, loc="lower center", ncol=3, bbox_to_anchor=(0.5, 0.0))
+    fig.tight_layout(rect=(0, 0.16, 1, 1))
 
 
 def _save(fig, out: Path, name: str):
@@ -179,7 +211,7 @@ def figure_3(out: Path):
         single=(_load(V5 / "ens_vs_single_test.json"), _load(V5 / "ens_vs_single_held.json")),
         ridge=(_load(V5 / "ens_vs_ridge_test.json"), _load(V5 / "ens_vs_ridge_held.json")),
     )
-    fig, axes = plt.subplots(1, 3, figsize=(WIDTH, 2.8), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(WIDTH, 3.6), sharey=True)
     y = _city_axis(axes[0], [r.city for r in rows])
     for r in rows:
         c = COLOUR[r.population]
@@ -187,7 +219,7 @@ def figure_3(out: Path):
         _dot(axes[1], r.vs_single.estimate, y[r.city], c, r.vs_single)
         _dot(axes[2], r.vs_ridge.estimate, y[r.city], c, r.vs_ridge)
     axes[0].axvline(QUANTIZATION_MAE, color=INK_2, linestyle="--", linewidth=0.8)
-    axes[0].text(QUANTIZATION_MAE, 0.55, " quantization", color=INK_2, fontsize=6, va="bottom")
+    axes[0].text(QUANTIZATION_MAE, 0.55, " quantization", color=INK_2, fontsize=TEXT, va="bottom")
     axes[0].set_xlim(0, None)
     axes[1].axvline(1.0, color=INK_2, linewidth=0.8)
     _panel(axes[0], "a", "MAE of the median")
@@ -208,7 +240,7 @@ def figure_4(out: Path):
     verdict = _load(V5 / "ens_verdict.json")
     rows = bss_rows(verdict)
     fig, axes = plt.subplots(
-        2, len(CEE_THRESHOLDS), figsize=(WIDTH, 4.6), gridspec_kw={"height_ratios": [1.25, 1]}
+        2, len(CEE_THRESHOLDS), figsize=(WIDTH, 5.3), gridspec_kw={"height_ratios": [1.25, 1]}
     )
     cities = TRAINING + HELD_OUT
     for k, t in enumerate(CEE_THRESHOLDS):
@@ -230,7 +262,7 @@ def figure_4(out: Path):
                     ha="right",
                     va="center",
                     color=INK_2,
-                    fontsize=6,
+                    fontsize=TEXT,
                 )
             else:
                 _dot(ax, r.bss.estimate, y[r.city], COLOUR[population], r.bss)
@@ -242,33 +274,16 @@ def figure_4(out: Path):
         else:
             ax.set_title(f"{t:g} °C", loc="left", pad=4)
         ax.set_xlabel("BSS")
-        ax.tick_params(axis="x", labelsize=6)
+        ax.tick_params(axis="x", labelsize=TEXT)
 
         ax = axes[1, k]
         ax.plot([0, 1], [0, 1], color=GRID, linewidth=0.8)
         for population, group in (("training", TRAINING), ("held_out", HELD_OUT)):
             pooled = pooled_reliability(verdict, group, t)
+            # a population that does not score the threshold, or a partial pool, is named
+            # in the legend, not inside the illustration (CEE, manuscript_plan.md §16)
             if pooled is None:
-                ax.text(
-                    0.97,
-                    0.11 if population == "training" else 0.03,
-                    f"{POPULATION[population]}: n.e.",
-                    ha="right",
-                    va="bottom",
-                    color=INK_2,
-                    fontsize=6,
-                )
                 continue
-            if len(pooled.cities) < len(group):  # name the pool when cities are missing
-                ax.text(
-                    0.97,
-                    0.11 if population == "training" else 0.03,
-                    f"{POPULATION[population]}: " + ", ".join(NAMES[c] for c in pooled.cities),
-                    ha="right",
-                    va="bottom",
-                    color=INK_2,
-                    fontsize=6,
-                )
             pts = [
                 (f, r) for f, r, w in zip(pooled.forecast, pooled.reference, pooled.weight) if w > 0
             ]
@@ -282,12 +297,12 @@ def figure_4(out: Path):
                 markeredgecolor="white",
                 markeredgewidth=0.5,
             )
-        ax.set(xlim=(0, 1), ylim=(0, 1), xlabel="forecast probability")
+        ax.set(xlim=(0, 1), ylim=(0, 1), xlabel="predicted probability")
         ax.set_aspect("equal")
-        ax.tick_params(labelsize=6)
+        ax.tick_params(labelsize=TEXT)
         if k == 0:
             ax.set_ylabel("reference frequency")
-            _panel(ax, "b", "reliability")
+            _panel(ax, "b", "reliability", pad=9)
         else:
             ax.set_yticklabels([])
     _legend(fig)
@@ -311,22 +326,19 @@ ARM_INK = {"ensemble": INK}  # the delivered model; comparators in the secondary
 def figure_8(out: Path):
     """The place axis, exploratory: criterion 1 (spread at equal static distance, held-out
     over training) and criterion 2 (discard gap, residual scale minus spread, °C) per arm
-    and held-out city, with the arm's verdict and its spread on the training cities over the
-    delivered ensemble's. The free-g SDE U-Net collapsed: listed, with no verdict."""
+    and held-out city; labels are the arms' names, their verdicts and spreads relative to the
+    ensemble's are in the text and legend (CEE: no captions inside the illustration). The
+    free-g SDE U-Net collapsed: listed, its criteria "not read"."""
     rows = arm_rows({arm: _load(path) for arm, path in ARMS.items()})
-    collapsed = {
-        a: _load(p)["collapse_daytime_test"][run]["ratio"] for a, (p, run) in COLLAPSED.items()
-    }
+    collapsed = list(COLLAPSED)  # listed without a verdict; their spread ratio is in the Results
     arms = list(ARMS) + list(collapsed)
-    spread = {r.arm: r.collapse_ratio for r in rows}
-    fig, axes = plt.subplots(2, len(HELD_OUT), figsize=(WIDTH, 3.8), sharey="row")
+    fig, axes = plt.subplots(2, len(HELD_OUT), figsize=(WIDTH, 4.9), sharey="row")
     # criterion 2's gaps are thousandths of a degree: plotted in 10⁻³ °C
     panels = (
         (1, 1.0, 1.0, "spread ratio at equal distance"),
         (2, 0.0, 1e3, "discard gap (10$^{-3}$ °C)"),
     )
     for i, (criterion, ref, scale, label) in enumerate(panels):
-        verdicts = {r.arm: r.verdict for r in rows if r.criterion == criterion}
         for j, city in enumerate(HELD_OUT):
             ax = axes[i, j]
             ax.axvline(ref, color=INK_2, linewidth=0.8)
@@ -335,12 +347,7 @@ def figure_8(out: Path):
                     colour = ARM_INK.get(r.arm, INK_2)
                     v = Interval(r.value.estimate * scale, r.value.lo * scale, r.value.hi * scale)
                     _dot(ax, v.estimate, -arms.index(r.arm), colour, v)
-            labels = [
-                f"{a} ({verdicts[a]})"
-                if spread[a] is None
-                else f"{a} ({verdicts[a]}; {spread[a]:.2f}×)"
-                for a in ARMS
-            ] + [f"{a} (collapsed; {_sci(r)}×)" for a, r in collapsed.items()]
+            labels = list(ARMS) + list(collapsed)
             ax.set_yticks([-k for k in range(len(arms))], labels)
             ax.set_ylim(-len(arms) + 0.4, 0.6)
             for a in collapsed:
@@ -351,16 +358,180 @@ def figure_8(out: Path):
                     ha="right",
                     va="center",
                     color=INK_2,
-                    fontsize=6,
+                    fontsize=TEXT,
                 )
             ax.set_xlabel(label)
-            ax.tick_params(labelsize=6)
+            ax.tick_params(labelsize=TEXT)
             if j == 0:
                 _panel(ax, "ab"[i], f"criterion {criterion}, {NAMES[city]}")
             else:
                 ax.set_title(NAMES[city], loc="left", pad=4)
     fig.tight_layout()
     _save(fig, out, "fig8_place_axis_arms")
+
+
+# Lead bands of the forecast cycles, as `evaluation.py` names their strata inside daytime.
+def _lead_label(name: str) -> str:
+    """'lead_00-24' -> '0-24 h'."""
+    first, last = name.removeprefix("lead_").split("-")
+    return f"{int(first)}-{int(last)} h"
+
+
+LEAD_BANDS = tuple(
+    (f"{PRIMARY}|{name}", _lead_label(name), marker)
+    for (name, _), marker in zip(EVALUATION_LEAD_BANDS, ("^", "s"))
+)
+
+
+def _secondary(ax, x, y, colour, marker, interval, filled=True):
+    """An estimate without verdict: smaller, thin interval, hollow when `filled` is False."""
+    ax.plot([interval.lo, interval.hi], [y, y], color=colour, linewidth=0.8, alpha=0.8)
+    ax.plot(
+        [x],
+        [y],
+        marker,
+        color=colour,
+        markersize=3,
+        markerfacecolor=colour if filled else "white",
+        markeredgewidth=0.7,
+    )
+
+
+def _protocol_order(rows):
+    """Rows in the protocol's city order (training, then held-out), as Figs. 3 and 4 list them."""
+    order = {c: k for k, c in enumerate(TRAINING + HELD_OUT)}
+    return sorted(rows, key=lambda r: order[r.city])
+
+
+def figure_5(out: Path):
+    """Confirmatory criterion 1: (a) forcing axis, spread under WRF-Italy over spread under
+    ERA5-Land at the same city and hours, per reference city, with the lead bands beside it
+    (no verdict); (b) new-city axis, spread at equal static distance against the training
+    cities, with the registered ratio of mean spreads beside it (no verdict)."""
+    verdict = _load(CONFIRMATORY)
+    forcing = _protocol_order(forcing_axis_rows(verdict))
+    bands = {s: {r.city: r for r in forcing_axis_rows(verdict, s)} for s, _, _ in LEAD_BANDS}
+    new = new_city_rows(verdict)
+    fig, axes = plt.subplots(1, 2, figsize=(WIDTH, 3.9))
+    ax = axes[0]
+    y = _city_axis(ax, [r.city for r in forcing])
+    ax.axvline(1.0, color=INK_2, linewidth=0.8)
+    for r in forcing:
+        _dot(ax, r.value.estimate, y[r.city], COLOUR[r.population], r.value)
+        for k, (s, _, marker) in enumerate(LEAD_BANDS):
+            b = bands[s][r.city].value
+            _secondary(ax, b.estimate, y[r.city] - 0.22 - 0.16 * k, COLOUR[r.population], marker, b)
+    ax.set_xlabel("spread ratio, WRF-Italy over ERA5-Land")
+    _panel(ax, "a", "forcing axis")
+
+    ax = axes[1]
+    y = _city_axis(ax, [r.city for r in new], gap_before=())
+    ax.axvline(1.0, color=INK_2, linewidth=0.8)
+    for r in new:
+        _dot(ax, r.value.estimate, y[r.city], COLOUR["new"], r.value)
+        _secondary(
+            ax, r.registered.estimate, y[r.city] - 0.25, COLOUR["new"], "o", r.registered, False
+        )
+    ax.set_xlabel("spread ratio at equal static distance")
+    _panel(ax, "b", "new-city axis")
+    _legend(
+        fig,
+        ("training", "held_out", "new"),
+        [_key(m, f"lead {lab}") for _, lab, m in LEAD_BANDS]
+        + [_key("o", "registered ratio", False)],
+    )
+    _save(fig, out, "fig5_confirmatory_criterion1")
+
+
+FIG6_DATA = REPO / "docs/cee_manuscript/figures/data/fig6_discard_curves.json"
+DISCARD_STYLE = {  # key: (label, colour, line style, width)
+    "scale": ("by residual scale", INK, "-", 1.2),
+    "spread": ("by ensemble spread", COLOUR["new"], "-", 1.5),
+    "error": ("by the error itself", INK_2, ":", 1.0),
+    "random": ("at random", INK_2, "--", 0.8),
+}
+
+
+def figure_6(out: Path):
+    """Confirmatory criterion 2 on the new cities: mean daytime error retained against the
+    fraction discarded, discarding by residual scale, by ensemble spread, by the error itself
+    and at random, from `scripts/compute_discard_curves.py` (checked against the verdict when
+    written); the gap and its interval are in the Results, not in the figure. Daytime, thinned 1 in 4 × 4, coverage-weighted pixel-hours."""
+    data = _load(FIG6_DATA)
+    fractions = np.asarray(data["fractions"]) * 100
+    cities = list(data["cities"])
+    fig, axes = plt.subplots(1, len(cities), figsize=(WIDTH, 3.4))
+    for k, (ax, city) in enumerate(zip(axes, cities)):
+        c = data["cities"][city]
+        for key, (label, colour, style, width) in DISCARD_STYLE.items():
+            ax.plot(fractions, c[key], style, color=colour, linewidth=width, label=label)
+        ax.set_xlim(0, 50)
+        ax.set_xlabel("discarded (%)")
+        if k == 0:
+            ax.set_ylabel("MAE of retained pixel-hours (°C)")
+        _panel(ax, "abcd"[k], city.title())
+    handles = [
+        plt.Line2D([], [], color=colour, linestyle=style, linewidth=width, label=label)
+        for label, colour, style, width in DISCARD_STYLE.values()
+    ]
+    fig.legend(handles=handles, loc="lower center", ncol=4, bbox_to_anchor=(0.5, 0.0))
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    _save(fig, out, "fig6_confirmatory_criterion2")
+
+
+def figure_7(out: Path):
+    """Errors of the delivered median under forecast forcing (secondary, no verdict): daytime
+    MAE (a) and bias (b) per city and lead band against GLIDE-SOL run on the same WRF-Italy
+    cycles (filled), beside the same against GLIDE-SOL run on ERA5-Land on the same dates
+    (hollow; reference cities only), each side scored against GLIDE-SOL on its own forcing."""
+    verdict = _load(CONFIRMATORY)
+    new_cities = tuple(verdict["new_city_axis"]["cities"])
+    cities = TRAINING + HELD_OUT + new_cities
+    population = POPULATION_OF | {c: "new" for c in new_cities}
+    sides = {
+        side: {s: {r.city: r for r in error_rows(verdict, s, side)} for s, _, _ in LEAD_BANDS}
+        for side in ("wrf", "era5land")
+    }
+    fig, axes = plt.subplots(1, 2, figsize=(WIDTH, 3.9), sharey=True)
+    for ax, field, label, letter, title in (
+        (axes[0], "mae", "MAE (°C)", "a", "mean absolute error"),
+        (axes[1], "bias", "bias (°C)", "b", "bias"),
+    ):
+        y = _city_axis(ax, cities, gap_before=(HELD_OUT[0], new_cities[0]))
+        if field == "bias":
+            ax.axvline(0.0, color=INK_2, linewidth=0.8)
+        for c in cities:
+            for k, (s, _, marker) in enumerate(LEAD_BANDS):
+                yk = y[c] + 0.15 - 0.3 * k
+                for side, colour, filled in (
+                    ("wrf", COLOUR[population[c]], True),
+                    ("era5land", INK_2, False),
+                ):
+                    row = sides[side][s].get(c)
+                    if row is None:  # the ERA5-Land side holds the reference cities only
+                        continue
+                    ax.plot(
+                        [getattr(row, field)],
+                        [yk],
+                        marker,
+                        color=colour,
+                        markersize=4 if filled else 3,
+                        markerfacecolor=colour if filled else "white",
+                        markeredgecolor="white" if filled else colour,
+                        markeredgewidth=0.5 if filled else 0.7,
+                    )
+        ax.set_xlabel(label)
+        ax.margins(x=0.06)
+        _panel(ax, letter, title)
+        if field == "mae":
+            ax.set_xlim(left=0)
+    _legend(
+        fig,
+        ("training", "held_out", "new"),
+        [_key(m, f"WRF-Italy, lead {lab}") for _, lab, m in LEAD_BANDS]
+        + [_key(m, f"ERA5-Land, lead {lab}", False) for _, lab, m in LEAD_BANDS],
+    )
+    _save(fig, out, "fig7_forecast_errors")
 
 
 FIG2_DATA = REPO / "docs/cee_manuscript/figures/data/fig2_roma_2022072611.npz"
@@ -379,7 +550,7 @@ def _field(ax, data, cmap, vmin, vmax, label, fig):
         side.set_visible(False)
     bar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.02)
     bar.set_label(label)
-    bar.ax.tick_params(labelsize=6)
+    bar.ax.tick_params(labelsize=TEXT)
     return im
 
 
@@ -395,7 +566,7 @@ def figure_2(out: Path):
     d = np.load(FIG2_DATA)
     r0, c0 = (int(v) for v in d["crop_origin"])
     size = int(d["crop_size"])
-    fig, axes = plt.subplots(2, 4, figsize=(WIDTH, 3.3))
+    fig, axes = plt.subplots(2, 4, figsize=(WIDTH, 3.6))
     ax = axes[0, 0]
     dom = d["domain_reference_1_8"]
     _field(
@@ -455,7 +626,16 @@ def figure_2(out: Path):
         h, w = ax.images[0].get_array().shape
         x1 = w - 0.06 * w
         ax.plot([x1 - n, x1], [h - 0.06 * h] * 2, color=INK, linewidth=1.5)
-        ax.text(x1 - n / 2, h - 0.08 * h, label, ha="center", va="bottom", fontsize=6, color=INK)
+        ax.text(
+            x1 - n / 2,
+            h - 0.08 * h,
+            label,
+            ha="center",
+            va="bottom",
+            fontsize=TEXT,
+            color=INK,
+            path_effects=[patheffects.withStroke(linewidth=2, foreground="white")],
+        )
     fig.tight_layout()
     _save(fig, out, "fig2_example_maps")
 
@@ -470,7 +650,7 @@ ROLE_STYLE = {  # colour and marker: identity never by colour alone
 # when (ADR 0017 and its amendments of 2026-10-27, 2026-11-11 second, 2026-12-01).
 AXES_COLUMNS = ("axis", "role", "compares", "forcing", "period")
 AXES_ROWS = (
-    ("place", "exploratory", "5 training → 3 held-out cities", "ERA5-Land", "MJJAS 2022–2023"),
+    ("place", "exploratory", "5 training → 3 held-out cities", "ERA5-Land", "May–Sep. 2022–23"),
     (
         "forcing",
         "confirmatory",
@@ -501,7 +681,7 @@ def figure_1(out: Path):
 
     cities = _load(CITY_DATA)["cities"]
     geo = ccrs.PlateCarree()
-    fig = plt.figure(figsize=(WIDTH, 3.2))
+    fig = plt.figure(figsize=(WIDTH, 4.2))
     ax = fig.add_axes([0.02, 0.04, 0.40, 0.86], projection=geo)
     ax.set_extent(MAP_EXTENT, crs=geo)
     ax.add_feature(cfeature.LAND.with_scale("50m"), facecolor="#f2f2f2", edgecolor="none")
@@ -525,7 +705,7 @@ def figure_1(out: Path):
             (c["lon"], c["lat"]),
             xytext=(dx, dy),
             textcoords="offset points",
-            fontsize=6,
+            fontsize=TEXT,
             color=INK,
             ha="right" if dx < 0 else "left",
             va="center",
@@ -541,7 +721,7 @@ def figure_1(out: Path):
         "200 km",
         ha="center",
         va="bottom",
-        fontsize=6,
+        fontsize=TEXT,
         color=INK,
         transform=geo,
     )
@@ -555,31 +735,22 @@ def figure_1(out: Path):
     tab.set_xlim(0, 1)
     tab.set_ylim(0, 1)
     for x, h in zip(AXES_X, AXES_COLUMNS):
-        tab.text(x, 0.86, h, fontsize=7, fontweight="bold", color=INK, va="center")
+        tab.text(x, 0.86, h, fontsize=TEXT, fontweight="bold", color=INK, va="center")
     tab.plot([0, 1], [0.81, 0.81], color=INK_2, linewidth=0.6)
     for i, row in enumerate(AXES_ROWS):
         y = 0.70 - i * 0.17  # one row every 0.17 of the panel's height
         muted = row[1] == "exploratory"  # the place axis decides nothing
         for x, v in zip(AXES_X, row):
-            text = v.replace(" → ", " →\n") if len(v) > 20 else v
-            tab.text(x, y, text, fontsize=6, color=INK_2 if muted else INK, va="center")
+            text = v.replace(" → ", " →\n").replace(", ", ",\n") if len(v) > 12 else v
+            tab.text(x, y, text, fontsize=TEXT, color=INK_2 if muted else INK, va="center")
     tab.plot([0, 1], [0.27, 0.27], color=INK_2, linewidth=0.6)
-    tab.text(
-        0.0,
-        0.22,
-        "Training cities: training 2013–2020, validation 2021, test 2022–2023.\n"
-        "The thesis is claimed only if criterion 1 passes on both confirmatory axes\n"
-        "and criterion 2 passes on the new cities.",
-        fontsize=6,
-        color=INK_2,
-        va="top",
-    )
+    # the split years and the thesis rule are in the legend (CEE: no captions inside the figure)
     # the map's legend sits under the table, where it covers no city
     tab.legend(
         handles=handles,
         loc="lower left",
         bbox_to_anchor=(0.0, -0.02),
-        fontsize=6,
+        fontsize=TEXT,
         handletextpad=0.3,
         ncol=3,
         columnspacing=1.2,
@@ -590,7 +761,7 @@ def figure_1(out: Path):
             axis.get_position().x0,
             0.965,
             STYLE["panel"].format(letter),
-            fontsize=8,
+            fontsize=LETTER,
             fontweight="bold",
             color=INK,
             ha="left",
@@ -600,7 +771,7 @@ def figure_1(out: Path):
             axis.get_position().x0 + 0.018,
             0.965,
             title,
-            fontsize=7,
+            fontsize=TEXT,
             color=INK,
             ha="left",
             va="bottom",
@@ -608,7 +779,16 @@ def figure_1(out: Path):
     _save(fig, out, "fig1_study_design")
 
 
-FIGURES = {"1": figure_1, "2": figure_2, "3": figure_3, "4": figure_4, "8": figure_8}
+FIGURES = {
+    "1": figure_1,
+    "2": figure_2,
+    "3": figure_3,
+    "4": figure_4,
+    "5": figure_5,
+    "6": figure_6,
+    "7": figure_7,
+    "8": figure_8,
+}
 
 
 def main(argv=None):

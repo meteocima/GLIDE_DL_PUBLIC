@@ -170,3 +170,92 @@ def test_densest_window_finds_the_stride_aligned_window_with_most_hot_pixels_fir
     tie = np.zeros((8, 8), bool)
     tie[0, 0] = tie[7, 7] = True  # one pixel in (0, 0)'s window, one in (4, 4)'s
     assert densest_window(tie, size=4, stride=4) == (0, 0)
+
+
+# Figs. 5 and 7: the confirmatory run's report (`verify_confirmatory.py`), seams agreed with
+# the user on 2026-12-17: forcing_axis_rows, new_city_rows, error_rows.
+
+
+def _ratio(est, lo, hi, days):
+    return {"ratio": est, "lo": lo, "hi": hi, "days": days}
+
+
+def _forcing(training, held_out):
+    return {
+        "verdict": "pass",
+        "training": {"verdict": "pass", "cities": training},
+        "held_out": {"verdict": "pass", "cities": held_out},
+    }
+
+
+def test_forcing_axis_rows_give_each_city_its_population_and_read_a_lead_band_from_secondary():
+    from src.era5land.paper_figures import forcing_axis_rows
+
+    verdict = {
+        "forcing_axis": _forcing(
+            {"TRENTO": _ratio(1.29, 1.23, 1.36, 18)}, {"ROMA": _ratio(1.34, 1.26, 1.42, 18)}
+        ),
+        "secondary": {
+            "daytime|lead_25-48": {
+                "forcing_axis": _forcing(
+                    {"TRENTO": _ratio(1.30, 1.22, 1.37, 12)},
+                    {"ROMA": _ratio(1.36, 1.25, 1.49, 12)},
+                )
+            }
+        },
+    }
+    rows = forcing_axis_rows(verdict)
+    assert [(r.city, r.population, r.days) for r in rows] == [
+        ("TRENTO", "training", 18),
+        ("ROMA", "held_out", 18),
+    ]
+    assert rows[1].value == Interval(1.34, 1.26, 1.42)
+    band = forcing_axis_rows(verdict, "daytime|lead_25-48")
+    assert band[0].value == Interval(1.30, 1.22, 1.37) and band[0].days == 12
+
+
+def test_new_city_rows_pair_the_equal_distance_statistic_with_the_registered_ratio():
+    from src.era5land.paper_figures import new_city_rows
+
+    verdict = {
+        "new_city_axis": {
+            "verdict": "mixed",
+            "cities": {
+                "BARI": {"spread_at_equal_distance": 1.14, "lo": 1.04, "hi": 1.27, "days": 18},
+                "MILANO": {"spread_at_equal_distance": 1.03, "lo": 0.94, "hi": 1.14, "days": 18},
+            },
+            "registered_ratio": {
+                "cities": {
+                    "BARI": _ratio(1.10, 1.01, 1.19, 18),
+                    "MILANO": _ratio(1.097, 1.028, 1.169, 18),
+                }
+            },
+        }
+    }
+    rows = new_city_rows(verdict)
+    assert [(r.city, r.population) for r in rows] == [("BARI", "new"), ("MILANO", "new")]
+    assert rows[1].value == Interval(1.03, 0.94, 1.14)
+    assert rows[1].registered == Interval(1.097, 1.028, 1.169)
+
+
+def test_error_rows_read_each_side_of_a_stratum_and_give_era5land_only_its_reference_cities():
+    from src.era5land.paper_figures import error_rows
+
+    def err(mae, rmse, bias):
+        return {"mae": mae, "rmse": rmse, "bias": bias, "discard_gap": {}}
+
+    verdict = {
+        "errors": {
+            "daytime|lead_00-24": {
+                "wrf": {"TRENTO": err(0.189, 0.307, -0.016), "BARI": err(0.299, 0.585, -0.134)},
+                "era5land": {"TRENTO": err(0.111, 0.145, -0.005)},
+            }
+        }
+    }
+    wrf = error_rows(verdict, "daytime|lead_00-24", "wrf")
+    assert [(r.city, r.mae, r.bias) for r in wrf] == [
+        ("TRENTO", 0.189, -0.016),
+        ("BARI", 0.299, -0.134),
+    ]
+    era5land = error_rows(verdict, "daytime|lead_00-24", "era5land")
+    assert [(r.city, r.rmse) for r in era5land] == [("TRENTO", 0.145)]

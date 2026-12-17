@@ -10,7 +10,7 @@
 [![Code GPL-3.0-or-later](https://img.shields.io/badge/code-GPL--3.0--or--later-blue)](LICENSE)
 [![Weights and data CC BY 4.0](https://img.shields.io/badge/weights%20%26%20data-CC%20BY%204.0-lightgrey)](https://creativecommons.org/licenses/by/4.0/)
 [![Code DOI](https://img.shields.io/badge/code%20DOI-10.5281%2Fzenodo.25324340-1682D4?logo=zenodo&logoColor=white)](https://doi.org/10.5281/zenodo.25324340)
-[![Weights and data DOI](https://img.shields.io/badge/weights%20%26%20data%20DOI-10.5281%2Fzenodo.25324505-1682D4?logo=zenodo&logoColor=white)](https://doi.org/10.5281/zenodo.25324505)
+[![Weights and data DOI](https://img.shields.io/badge/weights%20%26%20data%20DOI-10.5281%2Fzenodo.25324504-1682D4?logo=zenodo&logoColor=white)](https://doi.org/10.5281/zenodo.25324504)
 <br>
 [![Emulates GLIDE-SOL](https://img.shields.io/badge/emulates-GLIDE--SOL-e6662e)](https://doi.org/10.5194/gmd-19-7389-2026)
 [![Forcing ERA5-Land](https://img.shields.io/badge/forcing-ERA5--Land-0b6aa2)](https://doi.org/10.24381/cds.e2161bac)
@@ -43,7 +43,7 @@ git clone https://github.com/meteocima/GLIDE_DL_PUBLIC.git && cd GLIDE_DL_PUBLIC
 uv sync --extra forcing          # --extra forcing: ERA5-Land from the Copernicus CDS
 
 # 2. a city's rasters: GLIDE-SOL's preprocessor (preprocessor/, see the manual)
-# 3. the weights and the paper's data: unzip glide_dl_v1.0_data.zip from doi:10.5281/zenodo.25324505 here
+# 3. the weights and the paper's data: unzip glide_dl_v1.0_data.zip from doi:10.5281/zenodo.25324504 here
 
 # 4. the city's inputs, with ERA5-Land forcing (a CDS account in ~/.cdsapirc)
 uv run python scripts/prepare_user_city.py --name FORLI --rasters data/Forli_for_solweig \
@@ -94,7 +94,7 @@ input, the device, torch and CUDA, and any scope warning.
 | **urban rasters** | building DSM, DEM, trees, land use, 12 wind coefficients, on one 3 m UTM grid | GLIDE-SOL's preprocessor, from open data (`preprocessor/`) |
 | **computed inputs** | walls and aspect, sky view factor, the shadows of every hour | `prepare_user_city.py` |
 | **meteorology** | 2 m temperature and humidity, pressure, shortwave and longwave down, 10 m wind, the urban heat island cycle | `prepare_user_city.py`, from ERA5-Land (CDS), a single-cell forcing, an NWP run or a GLIDE-SOL MET |
-| **weights** | four ensemble members (safetensors), their configs and `MANIFEST.json` | the [weights and data record](https://doi.org/10.5281/zenodo.25324505) |
+| **weights** | four ensemble members (safetensors), their configs and `MANIFEST.json` | the [weights and data record](https://doi.org/10.5281/zenodo.25324504) |
 
 GLIDE-SOL itself is not needed: the steps of it the model uses live in `src/era5land/physics/`,
 written to give the same numbers bit for bit as GLIDE-SOL at the commit that made the training
@@ -164,13 +164,13 @@ uv run pytest tests/unit -m "not gpu and not integration"
 ```
 
 On a machine with no site configuration and no GPU: 581 passed, 1 skipped (the paper's figures,
-whose result files are in the [data record](https://doi.org/10.5281/zenodo.25324505)).
+whose result files are in the [data record](https://doi.org/10.5281/zenodo.25324504)).
 
 ## Citation
 
 Cite the paper (in preparation), this code ([doi:10.5281/zenodo.25324340](https://doi.org/10.5281/zenodo.25324340)) and, when you
 use the weights or the paper's results, the weights and data record
-([doi:10.5281/zenodo.25324505](https://doi.org/10.5281/zenodo.25324505)); see [`CITATION.cff`](CITATION.cff). Authors: Luca Monaco, Andrea Zonato, Massimo Milelli (CIMA
+([doi:10.5281/zenodo.25324504](https://doi.org/10.5281/zenodo.25324504)); see [`CITATION.cff`](CITATION.cff). Authors: Luca Monaco, Andrea Zonato, Massimo Milelli (CIMA
 Research Foundation). Cite GLIDE-SOL too: Zonato et al. (2026), *Geosci. Model Dev.* 19,
 7389-7413, [doi:10.5194/gmd-19-7389-2026](https://doi.org/10.5194/gmd-19-7389-2026).
 
@@ -188,5 +188,5 @@ and AI applications", *Journal of large-scale research facilities* 8, A186 (2024
 | What | Licence |
 |---|---|
 | **code** | GNU General Public License, version 3 or later ([`LICENSE`](LICENSE)); it contains code derived from GLIDE-SOL and SOLWEIG-GPU ([`NOTICE.md`](NOTICE.md)) |
-| **weights and data** ([Zenodo](https://doi.org/10.5281/zenodo.25324505)) | CC BY 4.0 |
+| **weights and data** ([Zenodo](https://doi.org/10.5281/zenodo.25324504)) | CC BY 4.0 |
 | **inputs** | ERA5-Land (Copernicus Climate Change Service, CC BY 4.0) and rasters derived in part from OpenStreetMap (ODbL) and other open layers, each under its provider's terms ([`NOTICE.md`](NOTICE.md)) |

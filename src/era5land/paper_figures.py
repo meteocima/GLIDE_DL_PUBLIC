@@ -1,7 +1,8 @@
 """Tables behind the manuscript's figures, read from the protocol's result files.
 
 Each function takes the JSON documents written by `scripts/verify_protocol.py` and
-`scripts/compare_arms.py` (loaded as dicts) and returns plain rows; the plotting lives in
+`scripts/compare_arms.py` (Figs. 3, 4, 8) or by `scripts/verify_confirmatory.py` (Figs. 5, 7),
+loaded as dicts, and returns plain rows; the plotting lives in
 `scripts/make_paper_figures.py`. Figures and their sources: docs/cee_manuscript/
 manuscript_plan.md §5. Daytime is the primary stratum (ADR 0017).
 """
@@ -171,3 +172,74 @@ def densest_window(mask, size: int, stride: int) -> tuple:
             if n > best:
                 best, where = n, (r, c)
     return where
+
+
+# Figs. 5 and 7 read the confirmatory run's report (`scripts/verify_confirmatory.py`): the
+# primary stratum's axes at the top level, every other stratum's under "secondary".
+
+
+def _interval(v: dict, key: str = "ratio") -> Interval:
+    return Interval(v[key], v["lo"], v["hi"])
+
+
+def _confirmatory_block(verdict: dict, stratum: str, key: str) -> dict:
+    return verdict[key] if stratum == PRIMARY else verdict["secondary"][stratum][key]
+
+
+@dataclass(frozen=True)
+class AxisRow:
+    city: str
+    population: str  # "training", "held_out" or "new"
+    value: Interval
+    days: int
+
+
+def forcing_axis_rows(verdict: dict, stratum: str = PRIMARY) -> list[AxisRow]:
+    """Criterion 1 on the forcing axis (spread under WRF-Italy over spread under ERA5-Land,
+    same city and hours) per reference city, training cities first, in the report's order."""
+    block = _confirmatory_block(verdict, stratum, "forcing_axis")
+    return [
+        AxisRow(city, population, _interval(v), v["days"])
+        for population in ("training", "held_out")
+        for city, v in block[population]["cities"].items()
+    ]
+
+
+@dataclass(frozen=True)
+class NewCityRow(AxisRow):
+    registered: Interval  # the registered ratio of mean spreads: no verdict
+
+
+def new_city_rows(verdict: dict, stratum: str = PRIMARY) -> list[NewCityRow]:
+    """Criterion 1 on the new-city axis per new city: the spread at equal static distance
+    (the verdict's statistic) beside the registered ratio of mean spreads (no verdict)."""
+    block = _confirmatory_block(verdict, stratum, "new_city_axis")
+    registered = block["registered_ratio"]["cities"]
+    return [
+        NewCityRow(
+            city,
+            "new",
+            _interval(v, "spread_at_equal_distance"),
+            v["days"],
+            _interval(registered[city]),
+        )
+        for city, v in block["cities"].items()
+    ]
+
+
+@dataclass(frozen=True)
+class ErrorRow:
+    city: str
+    mae: float
+    rmse: float
+    bias: float
+
+
+def error_rows(verdict: dict, stratum: str, side: str) -> list[ErrorRow]:
+    """Errors of the delivered median against GLIDE-SOL run on the same forcing, per city,
+    for one stratum and side ("wrf" or "era5land", which holds the reference cities only).
+    Secondary: no interval and no verdict in the report."""
+    return [
+        ErrorRow(city, v["mae"], v["rmse"], v["bias"])
+        for city, v in verdict["errors"][stratum][side].items()
+    ]

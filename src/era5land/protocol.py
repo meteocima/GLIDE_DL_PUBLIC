@@ -360,6 +360,25 @@ def discard_area(days, fractions=DISCARD_FRACTIONS, n=N_BOOTSTRAP, seed=0):
     return _interval(area(days), [area(_resample(days, rng)) for _ in range(n)])
 
 
+def discard_curves(days, fractions=DISCARD_FRACTIONS) -> dict:
+    """The discard curves behind `discard_area`'s point estimate, for a figure: the mean
+    error retained at each fraction when discarding by residual scale ("scale"), by spread
+    ("spread"), by the error itself ("error", the best possible) and at random ("random",
+    the sample's mean error), and their "gap", scale minus spread averaged over
+    `fractions`, which equals `discard_area`'s estimate. `days` as in `discard_area`, whose
+    replicates do not call this function: two more curves per replicate would cost time for
+    nothing; `scripts/compute_discard_curves.py` checks the two agree."""
+    error, spread, scale, *weight = (np.concatenate(x) for x in zip(*days))
+    w = weight[0] if weight else np.ones_like(error)
+    curves = {
+        "scale": discard_curve(error, scale, fractions, weight=w),
+        "spread": discard_curve(error, spread, fractions, weight=w),
+        "error": discard_curve(error, error, fractions, weight=w),
+        "random": np.full(len(fractions), np.average(error, weights=w)),
+    }
+    return curves | {"gap": _mean_gap(curves["scale"] - curves["spread"], fractions)}
+
+
 def scale_discard_gain(days, fractions=DISCARD_FRACTIONS, n=N_BOOTSTRAP, seed=0):
     """How well the residual scale σ alone finds the errors (issue #57; one member has no
     spread, so criterion 2 does not apply): the area between the unordered discard curve,
