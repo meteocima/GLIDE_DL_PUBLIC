@@ -31,5 +31,6 @@
     "deep learning",
     "heat stress",
     "SOLWEIG"
-  ]
+  ],
+  "notes": "We acknowledge ISCRA for awarding this project (IscrC_GLIDE-DL) access to the LEONARDO supercomputer, owned by the EuroHPC Joint Undertaking, hosted by CINECA (Italy)."
 }

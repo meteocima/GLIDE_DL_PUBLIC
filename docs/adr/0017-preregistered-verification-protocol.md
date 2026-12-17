@@ -1107,7 +1107,7 @@ followed except where stated.
 `era5land_frame_v2`), seed 0 unless stated, one relaunch with seed 1 if an arm diverges, declared.
 
 - **Hardware (declared confounding factor).** These nine runs are trained on CINECA Leonardo, one
-  A100 64 GB each (QOS `boost_qos_lprod`, 4-day limit), as nine
+  A100 64 GB each (ISCRA C `IscrC_GLIDE-DL`, QOS `boost_qos_lprod`, 4-day limit), as nine
   independent jobs. This replaces "two rounds on GPUs 0-3" (amendment of 2026-11-11). `ens_fc_v5`
   was trained on the group's L40S. Same code commit and lock file, same store (transferred and
   checked unit by unit against the workstation's manifests, issue #61), same frame. Different GPU, driver,

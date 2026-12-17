@@ -1,7 +1,7 @@
 [project]
 name = "glide-dl"
 version = "1.0.0"
-description = "A deep-learning emulator of GLIDE-SOL's street-scale UTCI with calibrated exceedance probabilities"
+description = "A deep-learning emulator of GLIDE-SOL's street-scale UTCI, with heat-stress exceedance probabilities"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "NOTICE.md"]

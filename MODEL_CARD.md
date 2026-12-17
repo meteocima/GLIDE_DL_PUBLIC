@@ -38,6 +38,9 @@ weights' and checkpoints' digests in `MANIFEST.json` of the weights.
 
 Brier skill against the hourly sample climatology: 0.96-0.99 at 26-38 °C in every city,
 held-out cities included; 0.89-0.99 at 9 °C.
+The exceedance probabilities are not recalibrated. The protocol's recalibration check fires
+at every threshold on the 2021 validation year, although the reliability term is small (at most
+1.9e-4): its null distribution is far narrower than any term of that size.
 
 **Is the ensemble spread epistemic uncertainty?** The paper tested it on criteria fixed in
 advance. The spread grows when the forcing changes from ERA5-Land to WRF-Italy (all eight
@@ -78,6 +81,11 @@ error.
     its own. GLIDE-SOL's `era_cds` (in `preprocessor/src/`, unchanged) can write an urban heat
     island cycle of zero at every hour without a warning when the CDS answer arrives as dask
     arrays. GLIDE-DL reads the answer into memory first.
+
+## Acknowledgements
+
+We acknowledge ISCRA for awarding this project (`IscrC_GLIDE-DL`) access to the LEONARDO supercomputer, owned by the EuroHPC Joint Undertaking, hosted by CINECA (Italy). The comparator arms and the retraining ablations ran there; the four delivered
+members were trained on an NVIDIA L40S. CINECA, "LEONARDO: A Pan-European Pre-Exascale Supercomputer for HPC and AI applications", Journal of large-scale research facilities 8, A186 (2024), doi:10.17815/jlsrf-8-186.
 
 ## Licences
 
