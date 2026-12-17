@@ -35,6 +35,14 @@ time.
 > inputs. It is not the physical uncertainty of the meteorology, which an ensemble of forcings
 > would give. Outputs are applications of the emulator, not verified results.
 
+> [!NOTE]
+> GLIDE-DL v1.0 names the model (the four delivered members); this is code release 1.1.0.
+> From code release 1.1.0 this repository holds **the model only**: the two commands that take a
+> city from its rasters and meteorology to maps, the code they need, GLIDE-SOL's statics
+> preprocessor and their tests. The code of the paper's results (training, the verification
+> protocol, scoring, the figures, the design decisions) is code release 1.0.1,
+> [doi:10.5281/zenodo.25333022](https://doi.org/10.5281/zenodo.25333022).
+
 ## Quick start
 
 ```bash
@@ -147,14 +155,16 @@ peak of 4.7 GB of memory and 4.5 GB on the GPU. The CPU works.
 
 | Path | Content |
 |---|---|
-| **`src/era5land/`** | the emulator, its inference, verification protocol and training code |
+| **`src/era5land/`** | the emulator, its full-domain inference and the preparation of a city's inputs |
 | **`src/era5land/physics/`** | GLIDE-DL's own implementation of the GLIDE-SOL steps it needs: walls, sky view factor, shadows, forcing |
 | **`scripts/prepare_user_city.py`**, **`scripts/apply_emulator.py`** | from a city's rasters and meteorology to maps |
 | **`preprocessor/`** | GLIDE-SOL's statics preprocessor, which builds a city's rasters from open data |
 | **`docs/manual.md`** | the user manual: inputs, commands, outputs, scope |
 | **`MODEL_CARD.md`** | training data, evaluation, intended use and limitations |
-| **`docs/adr/`**, **`CONTEXT.md`** | the design decisions and the vocabulary |
-| **`scripts/`** (the rest) | the reference store, training, verification and the paper's figures; they need the training store, which is not published |
+| **`tests/unit/`** | the tests of all this that need no data |
+
+Docstrings cite the design decisions (ADRs), the vocabulary (`CONTEXT.md`) and research notes
+(`docs/research/`): they are in code release 1.0.1.
 
 ## Tests
 
@@ -163,14 +173,16 @@ uv sync --group dev --extra forcing
 uv run pytest tests/unit -m "not gpu and not integration"
 ```
 
-On a machine with no site configuration and no GPU: 581 passed, 1 skipped (the paper's figures,
-whose result files are in the [data record](https://doi.org/10.5281/zenodo.25324504)).
+On a machine with no site configuration and no GPU: 169 passed. The checks against GLIDE-SOL
+itself (bit-for-bit physics, the maps of a training city) need GLIDE-SOL's code and the training
+store; they are in code release 1.0.1.
 
 ## Citation
 
 Cite the paper (in preparation), this code ([doi:10.5281/zenodo.25324340](https://doi.org/10.5281/zenodo.25324340)) and, when you
 use the weights or the paper's results, the weights and data record
-([doi:10.5281/zenodo.25324504](https://doi.org/10.5281/zenodo.25324504)); see [`CITATION.cff`](CITATION.cff). Authors: Luca Monaco, Andrea Zonato, Massimo Milelli (CIMA
+([doi:10.5281/zenodo.25324504](https://doi.org/10.5281/zenodo.25324504)); the code of the paper's
+results is release 1.0.1 ([doi:10.5281/zenodo.25333022](https://doi.org/10.5281/zenodo.25333022)); see [`CITATION.cff`](CITATION.cff). Authors: Luca Monaco, Andrea Zonato, Massimo Milelli (CIMA
 Research Foundation). Cite GLIDE-SOL too: Zonato et al. (2026), *Geosci. Model Dev.* 19,
 7389-7413, [doi:10.5194/gmd-19-7389-2026](https://doi.org/10.5194/gmd-19-7389-2026).
 

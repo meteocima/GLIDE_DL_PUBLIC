@@ -24,7 +24,9 @@ the forecast chain's statics, 16 tiles, the urban heat island on), May-September
 native UTM grids at 3 m. Training cities Napoli, Palermo, Bologna, Trento, Venezia-Mestre,
 years 2013-2020; validation 2021; test 2022-2023. Held out of every fitting step: Roma,
 Pescara, Torino. Training commit `7a2020f`; members at epoch 49 (the best validation NLL);
-weights' and checkpoints' digests in `MANIFEST.json` of the weights.
+weights' and checkpoints' digests in `MANIFEST.json` of the weights. The training and verification code is code
+release 1.0.1 (doi:10.5281/zenodo.25333022); this repository, from release 1.1.0, holds the model
+only.
 
 ## Evaluation (paper, pre-registered protocol; sources in the [weights and data record](https://doi.org/10.5281/zenodo.25324504))
 

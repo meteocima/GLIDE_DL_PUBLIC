@@ -26,8 +26,9 @@ import rasterio  # noqa: E402
 import torch  # noqa: E402
 
 from src.era5land.digests import file_sha256  # noqa: E402
+from src.era5land.ensemble import THRESHOLDS  # noqa: E402
 from src.era5land.forcing import load_forcing  # noqa: E402
-from src.era5land.inference import THRESHOLDS, UserCity, predict_hour, scope_warnings  # noqa: E402
+from src.era5land.inference import UserCity, predict_hour, scope_warnings  # noqa: E402
 from src.era5land.release import load_member  # noqa: E402
 from src.era5land.user_city import open_user_city  # noqa: E402
 

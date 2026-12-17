@@ -11,39 +11,23 @@ median detached, so the median trains exactly like a deterministic emulator and 
 NLL trains scale and shape only; both over valid (non-roof) pixels.
 """
 
+import importlib
 import inspect
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from src.era5land import sde_unet as sde_unet_arm
 from src.era5land import shadows
 from src.era5land.frame import Frame, FrameEncoder
 from src.losses.residual_distribution import nll, softplus_inv
-from src.models.components.concrete_dropout import SpatialConcreteDropout
-from src.models.components.stochastic_residual import StochasticResidualBlock
 from src.models.components.unet import ResidualBlock, UNet
 
 SVF_CHANNELS = 1
-# Comparator settings fixed by ADR 0017.
-MC_DROPOUT_P, MC_DROPOUT_PASSES, SDE_SAMPLES = 0.1, 30, 16
-# Second round (ADR 0017, amendment of 2026-11-26): concrete dropout as many passes as MC
-# dropout, the SDE U-Net as many samples as the bottleneck SDE.
-CONCRETE_DROPOUT_PASSES, SDE_UNET_SAMPLES = MC_DROPOUT_PASSES, SDE_SAMPLES
-# samples a comparator arm draws for its predictive mixture (ADR 0017), by arm name
-COMPARATOR_SAMPLES = {
-    "mc_dropout": MC_DROPOUT_PASSES,
-    "sde": SDE_SAMPLES,
-    "concrete_dropout": CONCRETE_DROPOUT_PASSES,
-    "sde_unet": SDE_UNET_SAMPLES,
-    "sde_unet_free": SDE_UNET_SAMPLES,  # the declared ablation, g in (0, 1)
-}
-# Multi-member comparators: samples drawn from each of their checkpoints. SDE-LOCO (#62, ADR
-# 0017 note of 2026-12-04): five SDE U-Nets, 6 samples each, 30 components like the dropout arms.
-MEMBER_SAMPLES = {"sde_loco": 6}
-# The stochastic layers `predictive_samples` switches on while sampling.
-STOCHASTIC_LAYERS = (nn.Dropout, SpatialConcreteDropout)
+# Where the comparator arms' code is (ADR 0020, amendment of 2026-12-17): the model-only
+# release does not carry it. The version DOI, not the concept DOI, which from v1.1.0 resolves to
+# the model-only release (Zenodo API, record 25324341's versions, read 2026-12-17).
+PAPER_CODE = "GLIDE-DL code v1.0.1 (doi:10.5281/zenodo.25333022)"
 SHADOW_CHANNELS = len(shadows.LAGGED_CHANNELS)  # t, t-1, t-2 (ADR 0011 amendment)
 DROPPABLE_INPUTS = ("svf", "shadow_memory", "conditioning_lags")
 SCALE_HEADS = ("shared", "separate")
@@ -51,6 +35,29 @@ SCALE_HEADS = ("shared", "separate")
 # 2026-11-22, ens_fc_v5); ens_fc_v1-v4 were trained at 1.0 and recorded it in their hparams.
 LAMBDA_NLL = 0.1
 SCALE_HEAD_BLOCKS = 2
+
+
+def comparator_module(arm: str, module: str):
+    """The research module a comparator arm (ADR 0017) needs, imported only when the arm is
+    asked for, so the delivered member runs without it (issue #64). Absent, as in the
+    model-only release, it raises an ImportError naming the arm and the code that has it."""
+    try:
+        return importlib.import_module(module)
+    except ModuleNotFoundError as e:
+        if e.name != module:
+            raise
+        raise ImportError(
+            f"the comparator arm {arm!r} needs {module}, which the model-only release does not "
+            f"carry: the comparators are in {PAPER_CODE}"
+        ) from e
+
+
+def _sde_unet():
+    return comparator_module("sde_unet", "src.era5land.sde_unet")
+
+
+def _concrete_dropout():
+    return comparator_module("concrete_dropout", "src.models.components.concrete_dropout")
 
 
 class ScaleHead(nn.Module):
@@ -135,7 +142,10 @@ class Emulator(nn.Module):
             raise ValueError("g_spatial is a reading of the SDE U-Net's g: it needs sde_unet=True")
         if sde_unet and (sde or dropout or concrete_dropout):
             raise ValueError("sde_unet is an arm of its own: no sde, dropout or concrete_dropout")
+        if concrete_dropout:  # before any layer is built, so the error names the arm
+            _concrete_dropout()
         super().__init__()
+        self._has_concrete_dropout = concrete_dropout
         self.encoder = FrameEncoder(frame)
         self.drop_inputs = tuple(drop_inputs)
         spatial = list(range(len(frame.static_names) + SVF_CHANNELS + SHADOW_CHANNELS))
@@ -182,17 +192,22 @@ class Emulator(nn.Module):
                 nn.init.zeros_(self.scale_head.out[-1].weight)
                 self.scale_head.out[-1].bias.fill_(raw_sigma_init)
         self.raw_nu = nn.Parameter(torch.tensor(softplus_inv(nu_init - nu_min)))
-        self.sde = StochasticResidualBlock(model_channels * channel_mult[-1]) if sde else None
+        self.sde = None
+        if sde:
+            stochastic = comparator_module("sde", "src.models.components.stochastic_residual")
+            self.sde = stochastic.StochasticResidualBlock(model_channels * channel_mult[-1])
         self.diffusion = None
         if sde_unet:
-            self.diffusion = sde_unet_arm.DiffusionNet(
+            self.diffusion = _sde_unet().DiffusionNet(
                 self.in_channels,
                 model_channels,
                 tuple(channel_mult),
                 None if g_spatial else self.condition_dim,
                 floor=g_floor,
             )
-        self.sampling = False  # set by `predictive_samples`: the SDE draws noise in eval too
+        self.sampling = (
+            False  # set by `comparators.predictive_samples`: the SDE draws noise in eval too
+        )
 
     @classmethod
     def config(cls, **overrides) -> dict:
@@ -224,7 +239,8 @@ class Emulator(nn.Module):
 
     def diffusion_maps(self, batch: dict) -> list:
         """g per encoder level, in float32."""
-        return sde_unet_arm.DiffusionNet.maps(self.diffusion_logits(batch))
+        logits = self.diffusion_logits(batch)  # raises without the SDE U-Net
+        return _sde_unet().DiffusionNet.maps(logits)
 
     def forward(self, batch: dict) -> dict:
         x, conditioning = self._inputs(batch)
@@ -233,6 +249,7 @@ class Emulator(nn.Module):
         t_emb = self.unet.get_time_embedding(x.shape[0], x.device, conditioning)
         noise = None
         if self.diffusion is not None and (self.training or self.sampling):
+            sde_unet_arm = _sde_unet()
             with torch.no_grad():  # g is G's: the members' loss never reaches it
                 maps = sde_unet_arm.DiffusionNet.maps(self.diffusion(x, conditioning))
             noise = sde_unet_arm.level_noise(maps, len(self.unet.level_ends))
@@ -255,7 +272,10 @@ class Emulator(nn.Module):
         }
 
     def _concrete_layers(self) -> list:
-        return [m for m in self.modules() if isinstance(m, SpatialConcreteDropout)]
+        if not self._has_concrete_dropout:
+            return []
+        layer = _concrete_dropout().SpatialConcreteDropout
+        return [m for m in self.modules() if isinstance(m, layer)]
 
     def concrete_dropout_p(self) -> list:
         """The learned p of every spatial concrete dropout layer (empty without the arm)."""
@@ -270,24 +290,6 @@ class Emulator(nn.Module):
     def nu(self) -> torch.Tensor:
         """The global Student-t degrees of freedom."""
         return F.softplus(self.raw_nu) + self.nu_min
-
-
-def comparator_arm(model: dict):
-    """The comparator arm a model config (a checkpoint's `hyper_parameters["model"]`, keys
-    missing from older checkpoints at their defaults) belongs to, or None for a deterministic
-    member (the `ensemble` and `single` arms)."""
-    config = Emulator.config(**model)
-    if config["sde_unet"] and config["g_spatial"]:
-        return "sde_loco"
-    if config["sde_unet"]:
-        return "sde_unet" if config["g_floor"] else "sde_unet_free"
-    if config["concrete_dropout"]:
-        return "concrete_dropout"
-    if config["sde"]:
-        return "sde"
-    if config["dropout"]:
-        return "mc_dropout"
-    return None
 
 
 def read_checkpoint(path) -> dict:
@@ -309,25 +311,3 @@ def emulator_loss(out: dict, batch: dict, lambda_nll: float = LAMBDA_NLL, huber_
     huber = F.huber_loss(out["median"][valid], target[valid], delta=huber_delta)
     neg_ll = nll(target, out["median"].detach(), out["sigma"], out["nu"], mask=valid)
     return {"loss": huber + lambda_nll * neg_ll, "huber": huber, "nll": neg_ll}
-
-
-@torch.no_grad()
-def predictive_samples(model: Emulator, batch: dict, n: int) -> dict:
-    """`n` forward passes stacked on a leading axis (`nu` too, one per sample, so that the
-    samples read as the members of a mixture), with the stochastic parts active: the
-    dropout layers (MC dropout, `MC_DROPOUT_PASSES`; concrete dropout,
-    `CONCRETE_DROPOUT_PASSES`), the bottleneck SDE (`SDE_SAMPLES`) and the SDE U-Net's
-    encoder noise (`SDE_UNET_SAMPLES`). Everything else stays as the model is (eval for inference); the
-    dropout layers and the SDE are put back as they were."""
-    dropouts = [m for m in model.modules() if isinstance(m, STOCHASTIC_LAYERS)]
-    modes = [m.training for m in dropouts]
-    for m in dropouts:
-        m.train()
-    model.sampling = True
-    try:
-        outs = [model(batch) for _ in range(n)]
-    finally:
-        model.sampling = False
-        for m, mode in zip(dropouts, modes):
-            m.train(mode)
-    return {k: torch.stack([o[k] for o in outs]) for k in ("median", "sigma", "nu")}

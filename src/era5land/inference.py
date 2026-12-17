@@ -5,7 +5,7 @@ A user city is its inputs alone, on the store's layout: the statics stack (`stat
 `statics.build_statics`), the sky view factor, the shadow code day files and the forcing.
 `predict_hour` tiles the domain with 256-px patches 128 px apart, runs every member on each,
 blends each member's median and scale with a Hann window and forms the mixture per pixel
-afterwards (`evaluation.blend_members`, ADR 0017 Q26), exactly as the paper's maps are made.
+afterwards (`blending`, ADR 0017 Q26), exactly as the paper's maps are made.
 Roofs, where GLIDE-SOL computes no UTCI, are NaN: a pixel is a roof where the building
 height (DSM − DEM) is positive, the reference's own valid mask (`frame.static_features`).
 
@@ -24,16 +24,14 @@ import torch
 from rasterio.windows import Window
 from torch.utils.data import default_collate
 
-from src.era5land.ensemble import ensemble_fields
-from src.era5land.evaluation import blend, domain_origins
+from src.era5land.blending import blend, domain_origins
+from src.era5land.ensemble import THRESHOLDS, ensemble_fields
 from src.era5land.forcing import Forcing, has_conditioning, meteorological_conditioning
-from src.era5land.sampling import shadow_channels
+from src.era5land.shadows import shadow_channels
 from src.era5land.statics import channel_names, statics_memmap
 from src.era5land.target_store import day_file
-from src.utils.cee_protocol import CEE_THRESHOLDS
 
 PATCH, STRIDE = 256, 128  # the paper's blending (ADR 0017, Q26)
-THRESHOLDS = CEE_THRESHOLDS  # the UTCI stress boundaries scored (ADR 0009)
 
 
 # ADR 0018/0020 scope: Italian cities, May to September. Italy's extent, mainland and

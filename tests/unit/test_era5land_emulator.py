@@ -12,11 +12,15 @@ from tests.unit.test_era5land_frame import NAMES, city
 P = 32
 
 
-@pytest.fixture(scope="module")
-def frame():
+def small_frame():
     return fit_frame(
         [city(0, 0.0, shape=(P, P)), city(1, 5.0, shape=(P, P))], NAMES, conditioning_names(), 1
     )
+
+
+@pytest.fixture(scope="module")
+def frame():
+    return small_frame()
 
 
 def batch(b=2, seed=0):
@@ -151,43 +155,6 @@ def trained_like(model):
     return model
 
 
-def test_a_deterministic_member_gives_identical_samples(frame):
-    from src.era5land.emulator import predictive_samples
-
-    s = predictive_samples(trained_like(small(frame)).eval(), batch(), n=3)
-    assert s["median"].shape[0] == s["nu"].shape[0] == 3  # one ν per sample, as per member
-    torch.testing.assert_close(s["median"][0], s["median"][2])
-
-
-def test_mc_dropout_samples_differ_and_leave_the_model_deterministic(frame):
-    """ADR 0017 comparator: dropout active at inference only while sampling."""
-    from src.era5land.emulator import predictive_samples
-
-    model, b = trained_like(small(frame, dropout=0.1)).eval(), batch()
-    s = predictive_samples(model, b, n=3)
-    assert not torch.allclose(s["median"][0], s["median"][1])
-    torch.testing.assert_close(model(b)["median"], model(b)["median"])
-
-
-def test_the_bottleneck_sde_gives_different_samples_without_dropout(frame):
-    """ADR 0017 comparator: one Euler-Maruyama step at the bottleneck, 16 samples."""
-    from src.era5land.emulator import predictive_samples
-
-    model = trained_like(small(frame, sde=True)).eval()
-    torch.nn.init.normal_(model.sde.diffusion_net[-1].weight, std=0.5)  # visible noise
-    s = predictive_samples(model, batch(), n=3)
-    assert not torch.allclose(s["median"][0], s["median"][1])
-
-
-def test_an_sde_member_is_deterministic_outside_sampling(frame):
-    """Validation drives checkpoint selection, so a plain eval forward follows the drift
-    (ε = 0); the noise acts in training and in `predictive_samples` only."""
-    model = trained_like(small(frame, sde=True)).eval()
-    torch.nn.init.normal_(model.sde.diffusion_net[-1].weight, std=0.5)
-    b = batch()
-    torch.testing.assert_close(model(b)["median"], model(b)["median"])
-
-
 def _grads(loss, params):
     return torch.autograd.grad(loss, params, retain_graph=True, allow_unused=True)
 
@@ -224,16 +191,6 @@ def test_a_separate_scale_head_starts_at_sigma_init_and_a_batch_without_valid_pi
     assert all(p.grad is not None for p in model.parameters())  # DDP's reducer sees them all
 
 
-def test_an_unknown_scale_head_is_refused(frame):
-    with pytest.raises(ValueError, match="scale_head"):
-        small(frame, scale_head="detached")
-
-
-# --- second-round comparators (ADR 0017, amendment of 2026-11-26) ---------------------------
-
-ENTROPY_AT_0_1 = 0.1 * np.log(0.1) + 0.9 * np.log(0.9)  # p log p + (1-p) log(1-p) = -0.325083
-
-
 def test_the_new_comparators_add_no_weights_when_off(frame):
     """Old checkpoints load into today's Emulator: with both arms off no key is added."""
     keys = set(small(frame).state_dict())
@@ -241,181 +198,9 @@ def test_the_new_comparators_add_no_weights_when_off(frame):
     assert not [k for k in keys if "logit_p" in k or k.startswith("diffusion")]
 
 
-def test_spatial_concrete_dropout_drops_whole_channels_in_training_only():
-    from src.models.components.concrete_dropout import SpatialConcreteDropout
-
-    layer = SpatialConcreteDropout(8)
-    x = torch.ones(2, 8, 4, 4)
-    y = layer.train()(x)
-    assert torch.all(y.flatten(2).std(dim=2) == 0)  # one value per (sample, channel)
-    assert y[:, :, 0, 0].unique().numel() > 1
-    torch.testing.assert_close(layer.eval()(x), x)
-
-
-def test_concrete_dropout_starts_at_p_0_1_in_every_residual_block(frame):
-    model = small(frame, concrete_dropout=True)
-    ps = model.concrete_dropout_p()
-    assert len(ps) == 8  # 16-32 encoder, two middle, 2 x 2 decoder blocks
-    torch.testing.assert_close(torch.stack(ps), torch.full((8,), 0.1))
-
-
-def test_the_concrete_regulariser_is_k_times_the_negative_entropy_summed_over_blocks(frame):
-    """K_l = conv2's input channels: 16 + 32 (encoder) + 32 + 32 (middle) + 32 + 32 + 16 + 16
-    (decoder) = 208, and at p = 0.1 each block gives K_l (p log p + (1-p) log(1-p))."""
-    reg = small(frame, concrete_dropout=True).concrete_regularizer()
-    assert float(reg) == pytest.approx(208 * ENTROPY_AT_0_1, rel=1e-5)
-
-
-def test_the_concrete_regulariser_alone_pushes_p_toward_one_half(frame):
-    model = small(frame, concrete_dropout=True)
-    before = torch.stack(model.concrete_dropout_p())
-    model.concrete_regularizer().backward()
-    with torch.no_grad():
-        for p in model.parameters():
-            if p.grad is not None:
-                p -= 0.1 * p.grad
-    assert torch.all(torch.stack(model.concrete_dropout_p()) > before)
-
-
-def test_concrete_dropout_samples_differ_and_leave_the_model_deterministic(frame):
-    from src.era5land.emulator import predictive_samples
-
-    model, b = trained_like(small(frame, concrete_dropout=True)).eval(), batch()
-    s = predictive_samples(model, b, n=3)
-    assert not torch.allclose(s["median"][0], s["median"][1])
-    torch.testing.assert_close(model(b)["median"], model(b)["median"])
-    assert not any(m.training for m in model.modules())
-
-
-def test_concrete_dropout_and_mc_dropout_cannot_be_combined(frame):
-    with pytest.raises(ValueError, match="dropout"):
-        small(frame, concrete_dropout=True, dropout=0.1)
-
-
-def test_the_sde_unet_has_one_g_map_per_encoder_level_at_that_levels_shape(frame):
-    model = small(frame, sde_unet=True)
-    g = model.diffusion_maps(batch())
-    assert [tuple(m.shape) for m in g] == [(2, 16, P, P), (2, 32, P // 2, P // 2)]
-
-
-def test_g_follows_the_code_with_a_floor_at_one_half_unless_freed(frame):
-    """Monaco et al.'s g is sigmoid(ReLU(.)) (ADR 0017, clarification of 2026-11-26)."""
-    floored = torch.cat([m.flatten() for m in small(frame, sde_unet=True).diffusion_maps(batch())])
-    free = torch.cat(
-        [m.flatten() for m in small(frame, sde_unet=True, g_floor=False).diffusion_maps(batch())]
-    )
-    assert float(floored.min()) >= 0.5 and float(floored.max()) < 1
-    assert float(free.min()) < 0.5 and float(free.min()) > 0
-
-
-def test_g_reads_the_conditioning(frame):
-    """Family 2 changes only the conditioning, so a g blind to it could not learn."""
-    model, b = small(frame, sde_unet=True, g_floor=False), batch()
-    shifted = dict(b, conditioning=b["conditioning"] + 10.0)
-    assert not torch.allclose(model.diffusion_maps(b)[0], model.diffusion_maps(shifted)[0])
-
-
-def test_a_spatial_g_ignores_the_conditioning_and_reads_the_statics(frame):
-    """#62 (ADR 0017 note of 2026-12-04): g sees the spatial input only, so it cannot know a
-    city by its climate; it still reads the statics."""
-    model, b = small(frame, sde_unet=True, g_floor=False, g_spatial=True), batch()
-    shifted = dict(b, conditioning=b["conditioning"] + 10.0)
-    torch.testing.assert_close(model.diffusion_maps(b)[0], model.diffusion_maps(shifted)[0])
-    other = dict(b, static=b["static"].flip(-1))
-    assert not torch.allclose(model.diffusion_maps(b)[0], model.diffusion_maps(other)[0])
-
-
-def test_a_spatial_g_needs_the_sde_unet(frame):
-    with pytest.raises(ValueError, match="g_spatial"):
-        small(frame, g_spatial=True)
-
-
-def test_sde_unet_samples_differ_and_a_plain_eval_follows_the_drift(frame):
-    from src.era5land.emulator import predictive_samples
-
-    model, b = trained_like(small(frame, sde_unet=True)).eval(), batch()
-    s = predictive_samples(model, b, n=3)
-    assert not torch.allclose(s["median"][0], s["median"][1])
-    torch.testing.assert_close(model(b)["median"], model(b)["median"])
-
-
-def test_the_members_loss_never_reaches_g_and_g_never_reaches_the_trunk(frame):
-    """F and G are disjoint (ADR 0017, 2026-11-26): g enters F's forward detached, and
-    `diffusion_maps` reads the input without the trunk."""
-    model = trained_like(small(frame, sde_unet=True)).train()
-    b = batch()
-    named = dict(model.named_parameters())
-    g_params = {n for n in named if n.startswith("diffusion.")}
-    assert g_params
-    loss = emulator_loss(model(b), b)["loss"]
-    for n, grad in zip(named, _grads(loss, list(named.values()))):
-        if n in g_params:
-            assert grad is None or grad.abs().sum() == 0, n
-    bce = sum(m.mean() for m in model.diffusion_maps(b))
-    reached = {
-        n
-        for n, grad in zip(named, _grads(bce, list(named.values())))
-        if grad is not None and grad.abs().sum() > 0
-    }
-    assert reached and reached <= g_params
-
-
-def test_the_sde_unet_is_alone_among_the_stochastic_arms(frame):
-    for other in ({"sde": True}, {"dropout": 0.1}, {"concrete_dropout": True}):
-        with pytest.raises(ValueError, match="sde_unet"):
-            small(frame, sde_unet=True, **other)
-
-
-def test_every_comparator_arm_has_its_number_of_samples():
-    from src.era5land.emulator import COMPARATOR_SAMPLES
-
-    assert COMPARATOR_SAMPLES == {
-        "mc_dropout": 30,
-        "sde": 16,
-        "concrete_dropout": 30,
-        "sde_unet": 16,
-        "sde_unet_free": 16,
-    }
-
-
-def test_a_free_g_without_the_sde_unet_is_refused(frame):
-    with pytest.raises(ValueError, match="g_floor"):
-        small(frame, g_floor=False)
-
-
-@pytest.mark.parametrize(
-    "model, arm",
-    [
-        ({}, None),
-        ({"dropout": 0.1}, "mc_dropout"),
-        ({"sde": True}, "sde"),
-        ({"concrete_dropout": True}, "concrete_dropout"),
-        ({"sde_unet": True}, "sde_unet"),
-        ({"sde_unet": True, "g_floor": False}, "sde_unet_free"),
-        ({"sde_unet": True, "g_floor": False, "g_spatial": True}, "sde_loco"),  # #62
-    ],
-)
-def test_a_checkpoints_model_config_names_its_comparator_arm(model, arm):
-    """`evaluate_emulator.py` refuses an --arm that is not the checkpoint's: an ensemble
-    member scored as `sde_unet` would give 16 identical samples and no error."""
-    from src.era5land.emulator import comparator_arm
-
-    assert comparator_arm(model) == arm
-
-
-def test_g_s_loss_keeps_finite_gradients_where_g_saturates_in_bf16():
-    """Smoke on Leonardo (job 65291769): in bf16 sigmoid(8+) is exactly 1, and a BCE written
-    on g gave log1p(-1) = -inf, a NaN gradient, and NaN everywhere within an epoch. The loss
-    is taken on g's logits."""
-    from src.era5land.sde_unet import diffusion_bce
-
-    logits = torch.tensor([[0.0, 9.0, 30.0]], dtype=torch.bfloat16, requires_grad=True)
-    loss = diffusion_bce([logits], [logits])
-    loss["loss"].backward()
-    assert torch.isfinite(loss["loss"]) and torch.isfinite(logits.grad.float()).all()
-    # BCE against 0 of a logit a is softplus(a); against 1, softplus(-a)
-    expected = torch.nn.functional.softplus(torch.tensor([0.0, 9.0, 30.0])).mean()
-    assert float(loss["bce_real"]) == pytest.approx(float(expected), rel=1e-2)
+def test_an_unknown_scale_head_is_refused(frame):
+    with pytest.raises(ValueError, match="scale_head"):
+        small(frame, scale_head="detached")
 
 
 @pytest.mark.parametrize(

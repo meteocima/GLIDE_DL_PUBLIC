@@ -4,8 +4,8 @@ This manual takes a city from nothing to hourly UTCI maps. It covers the city's 
 meteorology, the two commands, the outputs and the limits of the model. The model card
 (`MODEL_CARD.md`) says what the outputs mean and how they were verified: read it first.
 
-The terms used here are those of `CONTEXT.md`. A **user city** is any city the model is applied
-to by its user, with inputs that did not come from a GLIDE-SOL run.
+A **user city** is any city the model is applied to by its user, with inputs that did not come
+from a GLIDE-SOL run.
 
 ## 1. What the model needs
 
@@ -199,8 +199,9 @@ uncertainty the model reports is not known to hold.
 
 ## 8. Reproducing the paper
 
-The verification protocol, the scripts that compute every number and figure of the paper, and
-the training code are in `src/era5land/` and `scripts/`. They need the training store, which is
-not published: its targets are GLIDE-SOL's output over eight cities and eleven summers, about
-2.3 TB. The result JSONs, the figures' data and the weights are in the same record (doi:10.5281/zenodo.25324504). The design decisions
-and their reasons are in `docs/adr/`.
+The verification protocol, the scripts that compute every number and figure of the paper, the
+training code and the design decisions (`docs/adr/`, with their vocabulary in `CONTEXT.md`) are
+code release 1.0.1 (doi:10.5281/zenodo.25333022), not this repository, which from release 1.1.0
+holds the model only. They need the training store, which is not published: its targets are
+GLIDE-SOL's output over eight cities and eleven summers, about 2.3 TB. The result JSONs, the
+figures' data and the weights are in the weights and data record (doi:10.5281/zenodo.25324504).

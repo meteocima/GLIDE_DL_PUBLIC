@@ -7,8 +7,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from src.models.components.concrete_dropout import SpatialConcreteDropout
-
 
 class SinusoidalPositionEmbeddings(nn.Module):
     """Sinusoidal position embeddings for timesteps."""
@@ -77,9 +75,14 @@ class ResidualBlock(nn.Module):
         self.norm1 = nn.GroupNorm(8, in_channels)  # Normalize input channels
         self.norm2 = nn.GroupNorm(8, out_channels)
 
-        self.dropout = (
-            SpatialConcreteDropout(out_channels) if concrete_dropout else nn.Dropout(dropout)
-        )
+        # A comparator's layer, imported only when asked for (issue #64); `Emulator` checks for
+        # it first, so that in the model-only release the error names the arm and its code.
+        if concrete_dropout:
+            from src.models.components.concrete_dropout import SpatialConcreteDropout
+
+            self.dropout = SpatialConcreteDropout(out_channels)
+        else:
+            self.dropout = nn.Dropout(dropout)
 
         if in_channels != out_channels:
             self.shortcut = nn.Conv2d(in_channels, out_channels, kernel_size=1)

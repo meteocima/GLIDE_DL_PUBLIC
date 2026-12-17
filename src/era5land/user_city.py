@@ -27,13 +27,12 @@ import pandas as pd
 import rasterio
 
 from src.era5land.computed_inputs import load_computed_inputs, write_glide_sol_raster
-from src.era5land.cycle_forcing import CycleHours
+from src.era5land.cycle_forcing import CONDITIONING_CORE, CycleHours
 from src.era5land.digests import file_sha256
 from src.era5land.forcing import load_forcing
 from src.era5land.forecast_height import build_forecast_statics
 from src.era5land.inference import PATCH, UserCity, grid_centre, scope_warnings
 from src.era5land.physics.terrain import hgt_minus_dem
-from src.era5land.sampling import CONDITIONING_CORE
 from src.era5land.shadows import (
     SUN,
     day_codes,

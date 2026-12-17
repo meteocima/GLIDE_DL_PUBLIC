@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use GLIDE-DL, cite the paper and this release; cite GLIDE-SOL as well."
 title: "GLIDE-DL: a deep-learning emulator of GLIDE-SOL's street-scale UTCI"
-version: "1.0.1"
+version: "1.1.0"
 doi: 10.5281/zenodo.25324340
 repository-code: "https://github.com/meteocima/GLIDE_DL_PUBLIC"
 identifiers:
@@ -11,6 +11,9 @@ identifiers:
   - type: doi
     value: 10.5281/zenodo.25324504
     description: "The weights and the paper's data, all versions (Zenodo concept DOI)"
+  - type: doi
+    value: 10.5281/zenodo.25333022
+    description: "Code v1.0.1, the whole tree: the code of the paper's results"
 license: GPL-3.0-or-later
 authors:
   - family-names: Monaco

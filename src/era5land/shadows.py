@@ -40,13 +40,15 @@ import rasterio
 import rasterio.warp
 import torch
 
-from src.era5land.forcing import SUN_OFFSET, solar_geometry
-from src.era5land.glide_sol_code import GLIDE_SOL_VENDORED, VENDOR_ROOT, load_functions
+from src.era5land.forcing import SUN_OFFSET, WINDOW, conditioning_names, solar_geometry
 from src.era5land.layout import TRAINING_CHAIN_COMMIT, VARIANTS
 from src.era5land.statics import LANDUSE_CLASSES, raster_path
 from src.era5land.target_store import HOURS, NODATA, SCALE, day_file, write_day
 
-GLIDE_SOL_SOURCE = GLIDE_SOL_VENDORED / "src" / "solweig.py"  # vendored (ADR 0020)
+REPO = Path(__file__).resolve().parents[2]
+# GLIDE-SOL's own function, vendored (ADR 0020): the parity tests' oracle, absent from the
+# model-only release (issue #64), so only a path here; `glide_sol_code` reads it on demand.
+GLIDE_SOL_SOURCE = REPO / "vendor" / "glide_sol" / "src" / "solweig.py"
 SHADOW_FUNCTION = "shadowingfunction_wallheight_23"
 HALO = 10  # SOLWEIG_TILE_PAD_CELLS (config.py:74)
 ZENITH_CAP = 89.0  # sun_position.py:981-982
@@ -59,6 +61,8 @@ CHANNELS = ["lit_by_buildings", "lit_by_vegetation"]  # what `decode` returns, i
 # (solweig.py:465-467), per pixel.
 LAGS = (0, -1, -2)
 LAGGED_CHANNELS = [f"{name}_{lag:+d}h" for lag in LAGS for name in CHANNELS]
+# where the conditioning vector carries the sun of each shadow lag (the hour before 00 UTC check)
+_SUN_AT = {lag: conditioning_names().index(f"sun_elevation_{lag:+d}h") for lag in LAGS}
 
 # The first delivery ran 4 tiles per city, ROMA 2013 and 2022 16; its cuts are GLIDE-SOL's
 # rule for those counts (`training_chain_split`, checked against every city's metfiles).
@@ -182,7 +186,7 @@ class ShadowFunction:
         # Paths inside this repository are written relative to it, so no machine's path
         # enters an output (ADR 0020, D16); the code, digest and commit identify the function.
         source = Path(self.source).resolve()
-        repo = VENDOR_ROOT.parent.resolve()
+        repo = REPO
         return {
             "shadow_code": self.code,
             "shadow_source": str(source.relative_to(repo))
@@ -234,6 +238,8 @@ def load_shadow_function(
             commit=TRAINING_CHAIN_COMMIT,
             code="glide-dl",
         )
+    from src.era5land.glide_sol_code import load_functions  # the oracle only (issue #64)
+
     code = load_functions(source, [SHADOW_FUNCTION], commit)
     return ShadowFunction(
         fn=code[SHADOW_FUNCTION],
@@ -362,6 +368,24 @@ def decode(code: np.ndarray) -> np.ndarray:
     """Shadow codes `[...]` as two channels `[2, ...]`, float32 (`CHANNELS`); the emulator
     takes them for each hour of `LAGS`."""
     return np.stack([code & 1, code >> 1]).astype("float32")
+
+
+def shadow_channels(day, band, conditioning, window, city_name="") -> np.ndarray:
+    """The shadow channels `[6, p, p]` of the hour at `band` (1-based, = UTC hour + 1) and
+    the hours before it (`LAGS`), from the open shadow day file `day` in one read.
+    An hour before 00 UTC is in the previous day's file, which may not be in the store
+    (1 May); it is 22-23 UTC, night over Italy in MJJAS, so its code is 0 — checked against
+    the forcing's sun rather than assumed, from the sun the conditioning carries for that
+    hour: the window reaches further back than the shadow lags."""
+    assert WINDOW[0] <= min(LAGS)
+    bands = [band + lag for lag in LAGS]
+    today = [b for b in bands if b >= 1]
+    codes = dict(zip(today, day.read(today, window=window, masked=False)))
+    for lag, b in zip(LAGS, bands):
+        if b < 1 and conditioning[_SUN_AT[lag]] > 0:
+            raise ValueError(f"{city_name}: sun up at the hour before 00 UTC; read the day before")
+    night = np.zeros((window.height, window.width), dtype=np.uint8)
+    return np.concatenate([decode(codes.get(b, night)) for b in bands])
 
 
 def write_shadow_day(dst: Path, codes: np.ndarray, profile: dict, tags=None) -> None:

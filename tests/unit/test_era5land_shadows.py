@@ -1,5 +1,3 @@
-import subprocess
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -7,13 +5,10 @@ import rasterio
 from rasterio.transform import from_origin
 
 from src.era5land.forcing import solar_geometry
-from src.era5land.glide_sol_code import read_at_commit
 from src.era5land.shadows import (
-    SHADOW_FUNCTION,
     Tile,
     TileInputs,
     city_tiles,
-    commit_option,
     glide_sol_tiles,
     load_shadow_function,
     metfiles_dir,
@@ -66,74 +61,6 @@ def test_tiles_are_glide_sols_windows_with_a_halo_clipped_at_the_domain_edge():
 )
 def test_city_tiles_follow_the_first_delivery_runs(city, year, shape, cuts):
     assert tile_cuts(city_tiles(city, year, shape)) == cuts
-
-
-def test_the_shadow_function_is_taken_from_the_glide_sol_source(tmp_path):
-    src = tmp_path / "solweig.py"
-    src.write_text(
-        "import os\n"
-        "def unrelated():\n    raise RuntimeError\n\n"
-        "@torch.no_grad()\n"
-        f"def {SHADOW_FUNCTION}(a, *args):\n    return math.pi * torch.ones(1) + np.zeros(1)\n"
-    )
-    shadow = load_shadow_function(src, commit=None)
-    assert float(shadow.fn(None)[0]) == pytest.approx(np.pi)
-    assert len(shadow.sha256) == 64
-    assert shadow.tags()["shadow_function_sha256"] == shadow.sha256
-    src.write_text("def something_else():\n    pass\n")
-    with pytest.raises(ValueError, match=SHADOW_FUNCTION):
-        load_shadow_function(src, commit=None)
-
-
-def test_a_pinned_commit_is_read_from_git_not_from_the_working_copy(tmp_path):
-    # GLIDE-SOL's working copy moved from 4822883 to 99027ba during the recompute of
-    # 2026-10-29 (shadow_sun_check README §6): the function must come from the commit
-    # that made the targets, whatever is checked out.
-    repo = tmp_path / "glide"
-    (repo / "src").mkdir(parents=True)
-    src = repo / "src" / "solweig.py"
-
-    def git(*args):
-        out = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
-        assert out.returncode == 0, out.stderr
-        return out.stdout.strip()
-
-    def version(value):
-        src.write_text(f"def {SHADOW_FUNCTION}(a):\n    return {value}\n")
-
-    git("init", "-q")
-    version(1)
-    git("add", ".")
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one")
-    pinned = git("rev-parse", "HEAD")
-    version(2)
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "two")
-    version(3)  # uncommitted
-
-    shadow = load_shadow_function(src, commit=pinned[:7])
-    assert shadow.fn(None) == 1
-    assert shadow.commit == pinned
-    assert load_shadow_function(src, commit=None).fn(None) == 3
-    assert load_shadow_function(src, commit=None).commit.endswith("-dirty")
-    with pytest.raises(ValueError, match="deadbee"):
-        load_shadow_function(src, commit="deadbee")
-    text, full = read_at_commit(src, pinned[:7])
-    assert (text, full) == (f"def {SHADOW_FUNCTION}(a):\n    return 1\n", pinned)
-    with pytest.raises(ValueError, match=f"not found in .*{pinned[:7]}"):
-        read_at_commit(repo / "src" / "missing.py", pinned[:7])
-
-
-def test_the_command_line_commit_none_means_the_working_copy():
-    assert commit_option("none") is None
-    assert commit_option("None") is None
-    assert commit_option("4822883") == "4822883"
-
-
-def test_a_decorator_whose_effect_would_be_lost_is_refused(tmp_path):
-    src = tmp_path / "solweig.py"
-    src.write_text(f"@functools.lru_cache\ndef {SHADOW_FUNCTION}(a):\n    return a\n")
-    with pytest.raises(ValueError, match="decorators"):
-        load_shadow_function(src, commit=None)
 
 
 def write(path, data, nodata=None):

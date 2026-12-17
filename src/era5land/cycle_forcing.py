@@ -8,10 +8,14 @@ most recent previous cycle available at issue time (only its MET is needed, so a
 was never solved serves); without one, the rule of ADR 0011 "Edges"
 applies (the first hour repeated, the partial-date mean) and the hours it touches are flagged
 degraded.
+
+Every MET read here, a user's gridded MET included (`prepare_user_city.py --met/--nwp`), must be
+of the aligned chain (`met_problems`); the cycles' verifier (`forecast_cycles.check_cycle`)
+applies the same checks among its own (issue #64).
 """
 
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -26,10 +30,17 @@ from src.era5land.forcing import (
     cell_series,
     meteorological_conditioning,
 )
-from src.era5land.forecast_cycles import DECLARED_UNSTITCHED, met_problems
 from src.era5land.forecast_height import axis_weights, bilinear, lonlat_transformer, pixel_lonlat
+from src.era5land.physics.wrf_met import ALIGNED_ATTR, ALIGNED_VALUE
 
 HOUR = pd.Timedelta("1h")
+# METs used as history although not stitched to their own previous run, whose WRF no longer
+# exists: the 12 UTC step is dropped (48 steps from 13 UTC) and UHI_CYCLE differs by up to
+# 0.80 K at night in the hours read (ADR 0017, amendment of 2026-12-01).
+DECLARED_UNSTITCHED = {datetime(2026, 8, 3, 12)}
+# A forecast patch is conditioned on the forcing averaged over its central pixels, the
+# core the evaluation scores (ADR 0011, amendment of 2026-11-11).
+CONDITIONING_CORE = 128
 MET_FILE, PREVIOUS_MET_FILE = "met.nc", "met_previous.nc"  # in a stored cycle's directory
 # The ERA5-Land side of the forcing axis, beside them (#54): every hour the conditioning reads.
 ERA5LAND_FILE = "era5land.nc"
@@ -50,6 +61,26 @@ class CycleSeries:
     previous_issue: datetime | None  # the cycle the history came from; None = fallback
     lead: np.ndarray  # hours from the issue time, one per `ds.time` (negative: history)
     degraded: np.ndarray  # one per `ds.time`: the hour's inputs used the fallback
+
+
+def met_problems(met, issue_time: datetime, allow_unstitched: bool = False) -> list:
+    """The three corrections of FORECAST_UTCI 7e863a0, as the MET records them;
+    `allow_unstitched` waives the stitching for a MET in `DECLARED_UNSTITCHED`."""
+    problems = []
+    stitched = str(met.attrs.get("stitched_previous_cycle", "none"))
+    previous = issue_time - timedelta(days=1)
+    if stitched.startswith("none"):
+        if not (allow_unstitched and issue_time in DECLARED_UNSTITCHED):
+            problems.append(
+                "MET not stitched to the previous cycle: first-night UHI and start step biased"
+            )
+    elif f"rg_wrfita_d03-{previous:%Y%m%d%H%M}_" not in Path(stitched).name:
+        problems.append(f"MET stitched to {Path(stitched).name}, not the {previous:%Y-%m-%d} cycle")
+    if met.attrs.get(ALIGNED_ATTR) != ALIGNED_VALUE:  # as `physics.wrf_met` writes it
+        problems.append("MET fields not averaged with t-1h: sun at t-30 min would not match")
+    if {"SWDIFF", "SWDIR"} & set(met.data_vars):
+        problems.append("MET carries SWDIFF/SWDIR: a fixed split instead of Reindl")
+    return problems
 
 
 def _declared_unstitched(met: xr.Dataset) -> bool:
