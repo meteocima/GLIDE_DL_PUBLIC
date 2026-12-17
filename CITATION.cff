@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use GLIDE-DL, cite the paper and this release; cite GLIDE-SOL as well."
+title: "GLIDE-DL: a deep-learning emulator of GLIDE-SOL's street-scale UTCI"
+version: "1.0.0"
+license: GPL-3.0-or-later
+authors:
+  - family-names: Monaco
+    given-names: Luca
+    affiliation: CIMA Research Foundation
+  - family-names: Zonato
+    given-names: Andrea
+    affiliation: CIMA Research Foundation
+  - family-names: Milelli
+    given-names: Massimo
+    affiliation: CIMA Research Foundation
+references:
+  - type: article
+    title: "GLIDE-SOL: a GPU-accelerated global lightweight infrastructure for diagnostic environmental modeling with SOLWEIG"
+    journal: Geoscientific Model Development
+    volume: 19
+    start: 7389
+    end: 7413
+    year: 2026
+    doi: 10.5194/gmd-19-7389-2026
+    authors:
+      - family-names: Zonato
+        given-names: Andrea

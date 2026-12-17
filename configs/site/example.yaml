@@ -1,0 +1,9 @@
+# The roots of a machine of your own (ADR 0020). Copy this file, fill in what you have and
+# point GLIDE_SITE_FILE at it:  export GLIDE_SITE_FILE=/path/to/my_site.yaml
+# `null` = not available here; using it raises and names this file.
+store_root: null        # the emulator's store: statics, forcing, shadows per city
+runs_root: null         # where training writes members and checkpoints
+tracking_uri: null      # MLflow tracking URI, e.g. sqlite:////path/to/mlruns.db (training only)
+artifact_root: null     # MLflow artifact location (training only)
+reference_root: null    # GLIDE-SOL reference runs (not needed to apply the model)
+forecast_root: null     # GLIDE-SOL forecast archive (not needed to apply the model)

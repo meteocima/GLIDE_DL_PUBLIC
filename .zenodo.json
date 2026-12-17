@@ -1,0 +1,35 @@
+{
+  "title": "GLIDE-DL v1.0: a deep-learning emulator of GLIDE-SOL's street-scale UTCI",
+  "upload_type": "software",
+  "license": "GPL-3.0-or-later",
+  "version": "1.0.0",
+  "creators": [
+    {
+      "name": "Monaco, Luca",
+      "affiliation": "CIMA Research Foundation"
+    },
+    {
+      "name": "Zonato, Andrea",
+      "affiliation": "CIMA Research Foundation"
+    },
+    {
+      "name": "Milelli, Massimo",
+      "affiliation": "CIMA Research Foundation"
+    }
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.5194/gmd-19-7389-2026",
+      "relation": "references",
+      "scheme": "doi"
+    }
+  ],
+  "keywords": [
+    "UTCI",
+    "urban climate",
+    "emulator",
+    "deep learning",
+    "heat stress",
+    "SOLWEIG"
+  ]
+}
