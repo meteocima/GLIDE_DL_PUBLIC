@@ -143,7 +143,8 @@ bit, to GLIDE-SOL's in 27 checks over 12 cities.
 
 ## 5. Applying the model
 
-Download the release's `weights/` from Zenodo: four members as safetensors, their configs and
+Download `glide_dl_v1.0_data.zip` from the weights and data record (doi:10.5281/zenodo.25324505) and unzip it
+at the repository's root, which gives `weights/`: four members as safetensors, their configs and
 `MANIFEST.json`. Then:
 
 ```bash
@@ -201,5 +202,5 @@ uncertainty the model reports is not known to hold.
 The verification protocol, the scripts that compute every number and figure of the paper, and
 the training code are in `src/era5land/` and `scripts/`. They need the training store, which is
 not published: its targets are GLIDE-SOL's output over eight cities and eleven summers, about
-2.3 TB. The result JSONs, the figures' data and the weights are on Zenodo. The design decisions
+2.3 TB. The result JSONs, the figures' data and the weights are in the same record (doi:10.5281/zenodo.25324505). The design decisions
 and their reasons are in `docs/adr/`.
